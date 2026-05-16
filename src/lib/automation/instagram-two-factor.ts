@@ -1,5 +1,9 @@
 import type { Locator, Page } from "playwright";
 import { humanClickLocator, humanPause, humanTypeLocator } from "./human";
+import {
+  detectInstagramSurface,
+  recoverInstagramSurface,
+} from "./instagram-landing";
 import type { InstagramLoginResult } from "./instagram-login";
 import type { LoginStepHandler } from "./login-steps";
 
@@ -89,55 +93,102 @@ async function selectAuthenticatorApp(
   }
 }
 
-async function clickLoginEntryIfNeeded(
+export type SubmitInstagramTwoFactorOptions = {
+  /** No navegar si el formulario 2FA ya está en pantalla (p. ej. tras login). */
+  preferCurrentPage?: boolean;
+};
+
+async function hasVisibleCodeField(
   page: Page,
-  steps: LoginStepHandler,
-): Promise<void> {
-  const links = [
-    page.getByRole("link", { name: /iniciar sesión/i }),
-    page.getByText(/iniciar sesión o registrarte/i),
-    page.locator('a[href*="/accounts/login"]'),
-  ];
-  for (const loc of links) {
-    const el = loc.first();
-    if (await el.isVisible({ timeout: 1500 }).catch(() => false)) {
-      steps.log("2fa_login_link", "Abriendo login desde landing");
-      await humanClickLocator(el);
-      await humanPause(800, 1400);
-      return;
+  timeoutMs = 3_000,
+): Promise<boolean> {
+  return (await firstVisible(codeCandidates(page), timeoutMs)) !== null;
+}
+
+function dedupeUrls(urls: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of urls) {
+    try {
+      const normalized = new URL(raw).href;
+      if (seen.has(normalized)) continue;
+      seen.add(normalized);
+      out.push(raw);
+    } catch {
+      /* skip invalid */
     }
   }
+  return out;
 }
 
 async function ensureTwoFactorScreen(
   page: Page,
   checkpointUrl: string | null,
   steps: LoginStepHandler,
+  options?: SubmitInstagramTwoFactorOptions,
 ): Promise<boolean> {
-  const urls = [
-    checkpointUrl,
-    TWO_FACTOR_FALLBACK,
-    `${INSTAGRAM_ORIGIN}/accounts/login/two_factor/?next=/`,
-  ].filter((u): u is string => Boolean(u?.startsWith("http")));
+  await selectAuthenticatorApp(page, steps);
+  if (options?.preferCurrentPage && (await hasVisibleCodeField(page, 2_000))) {
+    steps.log("2fa_ready", "Formulario 2FA ya visible");
+    return true;
+  }
+
+  const urls = dedupeUrls(
+    [
+      checkpointUrl,
+      TWO_FACTOR_FALLBACK,
+      `${INSTAGRAM_ORIGIN}/accounts/login/two_factor/?next=/`,
+    ].filter((u): u is string => Boolean(u?.startsWith("http"))),
+  );
 
   for (const url of urls) {
+    if (options?.preferCurrentPage && page.url() === url) {
+      if (await hasVisibleCodeField(page, 2_000)) {
+        return true;
+      }
+    }
     steps.log("2fa_navigate", url);
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 90_000 });
-    await humanPause(800, 1500);
+    await humanPause(1200, 2000);
+
+    const surface = await recoverInstagramSurface(page, steps);
+    await steps.screenshot("2fa-after-navigate");
+
+    if (surface === "login") {
+      steps.log(
+        "2fa_checkpoint_expired",
+        "Checkpoint redirigió al login (sesión parcial caducada)",
+      );
+      return false;
+    }
+
     await selectAuthenticatorApp(page, steps);
-    if (await firstVisible(codeCandidates(page), 8_000)) {
+    if (await hasVisibleCodeField(page, 8_000)) {
       return true;
+    }
+
+    if (surface === "tablet_promo" || surface === "other") {
+      steps.log("2fa_no_form", `Sin formulario 2FA tras goto (${surface})`);
     }
   }
 
-  await page.goto(INSTAGRAM_ORIGIN, {
-    waitUntil: "domcontentloaded",
-    timeout: 90_000,
-  });
-  await humanPause(600, 1200);
-  await clickLoginEntryIfNeeded(page, steps);
-  await selectAuthenticatorApp(page, steps);
-  return (await firstVisible(codeCandidates(page), 8_000)) !== null;
+  return false;
+}
+
+/** Checkpoint caducado o landing tablet sin sesión 2FA activa. */
+export async function isTwoFactorCheckpointExpired(
+  page: Page,
+): Promise<boolean> {
+  const surface = await detectInstagramSurface(page);
+  if (surface === "login" || surface === "tablet_promo") {
+    return true;
+  }
+  const url = page.url();
+  return (
+    url.includes("/accounts/login") &&
+    !url.includes("/two_factor") &&
+    !url.includes("/challenge")
+  );
 }
 
 async function fillTwoFactorCode(
@@ -173,6 +224,7 @@ export async function submitInstagramTwoFactor(
   rawCode: string,
   checkpointUrl: string | null,
   steps: LoginStepHandler,
+  options?: SubmitInstagramTwoFactorOptions,
 ): Promise<InstagramLoginResult> {
   const code = rawCode.replace(/\D/g, "");
   if (code.length < 6 || code.length > 8) {
@@ -183,7 +235,12 @@ export async function submitInstagramTwoFactor(
     };
   }
 
-  const ready = await ensureTwoFactorScreen(page, checkpointUrl, steps);
+  const ready = await ensureTwoFactorScreen(
+    page,
+    checkpointUrl,
+    steps,
+    options,
+  );
   await steps.screenshot("2fa-page");
   if (!ready) {
     await steps.screenshot("2fa-no-field");

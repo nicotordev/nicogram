@@ -34,7 +34,6 @@ export default function AddAccountDialog() {
       }}
     >
       <DialogTrigger
-        nativeButton={false}
         render={
           <Button variant="outline" className="gap-2">
             <PlusIcon className="size-4" />

@@ -1,7 +1,13 @@
 import { launchHumanBrowser, resolveHeadless } from "@/lib/automation/browser";
 import { humanPause } from "@/lib/automation/human";
-import { attemptInstagramLogin } from "@/lib/automation/instagram-login";
-import { submitInstagramTwoFactor } from "@/lib/automation/instagram-two-factor";
+import {
+  attemptInstagramLogin,
+  type InstagramLoginResult,
+} from "@/lib/automation/instagram-login";
+import {
+  isTwoFactorCheckpointExpired,
+  submitInstagramTwoFactor,
+} from "@/lib/automation/instagram-two-factor";
 import { createLoginStepHandlerWithPage } from "@/lib/automation/login-steps";
 import { decryptCredential } from "@/lib/crypto-password";
 import { appendAccountLog } from "@/lib/worker/account-logs";
@@ -13,6 +19,7 @@ import {
 import { finalizeLoginSuccess } from "@/lib/worker/finalize-login";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
+import type { Page } from "playwright";
 import type { PrismaClient } from "../../../generated/prisma";
 
 type TwoFactorAccount = WorkerAccount & {
@@ -20,10 +27,42 @@ type TwoFactorAccount = WorkerAccount & {
   twoFactorCheckpointUrl: string | null;
 };
 
+async function shouldRetryWithFullLogin(
+  result: InstagramLoginResult,
+  page: Page,
+): Promise<boolean> {
+  if (result.ok) return false;
+  if (result.code === "invalid_credentials") return false;
+  return (
+    result.code === "login_form_not_found" ||
+    result.code === "timeout" ||
+    result.code === "two_factor_required" ||
+    (await isTwoFactorCheckpointExpired(page))
+  );
+}
+
 export async function processTwoFactorAccount(
   prisma: PrismaClient,
   account: TwoFactorAccount,
 ): Promise<void> {
+  const claimed = await prisma.instagramAccount.updateMany({
+    where: {
+      id: account.id,
+      twoFactorCode: account.twoFactorCode,
+      twoFactorCodeExpiresAt: { gt: new Date() },
+    },
+    data: {
+      twoFactorCode: null,
+      twoFactorCodeExpiresAt: null,
+      statusReason: "Procesando código 2FA…",
+    },
+  });
+
+  if (claimed.count === 0) {
+    console.log(`  2FA → @${account.username}: código ya procesado o expirado`);
+    return;
+  }
+
   const headless = resolveHeadless();
   const profileDir = path.join(
     process.cwd(),
@@ -82,11 +121,15 @@ async function runTwoFactorAttempt(
   debugDir: string,
   headless: boolean,
 ): Promise<void> {
+  const code = account.twoFactorCode;
+
   await appendAccountLog(
     prisma,
     account.id,
     "two_factor_submit_started",
-    "Re-login + envío de código 2FA.",
+    account.twoFactorCheckpointUrl
+      ? "Envío de código 2FA en checkpoint guardado."
+      : "Envío de código 2FA (login completo).",
   );
 
   console.log(`  2FA → @${account.username} (${account.id})`);
@@ -129,27 +172,33 @@ async function runTwoFactorAttempt(
       debugDir,
     );
 
-    // Login de nuevo hasta 2FA y envío del código en el mismo contexto.
-    let result = await attemptInstagramLogin(page, account.username, password, {
-      steps,
-      twoFactorCode: account.twoFactorCode,
-    });
+    let result: InstagramLoginResult | null = null;
 
-    if (
-      !result.ok &&
-      result.code === "two_factor_required" &&
-      result.checkpointUrl
-    ) {
-      steps.log("2fa_fallback", "Segundo intento en checkpoint guardado");
+    if (account.twoFactorCheckpointUrl) {
+      steps.log("2fa_strategy", "checkpoint guardado");
       result = await submitInstagramTwoFactor(
         page,
-        account.twoFactorCode,
-        result.checkpointUrl,
+        code,
+        account.twoFactorCheckpointUrl,
         steps,
       );
     }
 
-    if (!result.ok) {
+    if (
+      !result?.ok &&
+      (!result || (await shouldRetryWithFullLogin(result, page)))
+    ) {
+      steps.log(
+        "2fa_strategy",
+        "login completo (checkpoint caducado o ausente)",
+      );
+      result = await attemptInstagramLogin(page, account.username, password, {
+        steps,
+        twoFactorCode: code,
+      });
+    }
+
+    if (!result?.ok) {
       await markTwoFactorFailed(
         prisma,
         account,
@@ -164,14 +213,6 @@ async function runTwoFactorAttempt(
     if (!sessionCookies.some((c) => c.name === "sessionid")) {
       throw new Error("Sin sessionid tras 2FA.");
     }
-
-    await prisma.instagramAccount.update({
-      where: { id: account.id },
-      data: {
-        twoFactorCode: null,
-        twoFactorCodeExpiresAt: null,
-      },
-    });
 
     await finalizeLoginSuccess(
       prisma,
@@ -216,6 +257,8 @@ async function markTwoFactorFailed(
         status: "TWO_FACTOR_REQUIRED",
         statusReason: message,
         statusChangedAt: now,
+        twoFactorCode: null,
+        twoFactorCodeExpiresAt: null,
       },
     }),
     prisma.instagramLoginJob.update({

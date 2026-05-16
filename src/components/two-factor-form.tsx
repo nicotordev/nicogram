@@ -19,9 +19,17 @@ type Props = {
   accountId: string;
   username: string;
   statusReason: string | null;
+  variant?: "overlay" | "dialog";
+  onSuccess?: () => void;
 };
 
-export function TwoFactorForm({ accountId, username, statusReason }: Props) {
+export function TwoFactorForm({
+  accountId,
+  username,
+  statusReason,
+  variant = "overlay",
+  onSuccess,
+}: Props) {
   const router = useRouter();
   const [code, setCode] = useState("");
   const [pending, startTransition] = useTransition();
@@ -34,6 +42,7 @@ export function TwoFactorForm({ accountId, username, statusReason }: Props) {
       if (result.ok) {
         toast.success("Código enviado. Completando login…");
         setCode("");
+        onSuccess?.();
         router.refresh();
       } else {
         toast.error(result.error);
@@ -65,12 +74,18 @@ export function TwoFactorForm({ accountId, username, statusReason }: Props) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="relative z-20 flex w-full max-w-xs flex-col items-center gap-3 rounded-xl bg-white/95 px-4 py-4 shadow-lg dark:bg-zinc-900/95"
-      onClick={(e) => e.stopPropagation()}
+      className={
+        variant === "dialog"
+          ? "flex w-full flex-col gap-3"
+          : "relative z-20 flex w-full max-w-xs flex-col items-center gap-3 rounded-xl bg-white/95 px-4 py-4 shadow-lg dark:bg-zinc-900/95"
+      }
+      onClick={variant === "overlay" ? (e) => e.stopPropagation() : undefined}
     >
-      <p className="text-center text-sm font-medium text-zinc-900 dark:text-zinc-50">
-        Código 2FA para @{username}
-      </p>
+      {variant === "overlay" ? (
+        <p className="text-center text-sm font-medium text-zinc-900 dark:text-zinc-50">
+          Código 2FA para @{username}
+        </p>
+      ) : null}
       {statusReason ? (
         <p className="text-center text-xs text-amber-700 dark:text-amber-400">
           {statusReason}

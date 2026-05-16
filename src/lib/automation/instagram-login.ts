@@ -1,5 +1,9 @@
 import type { BrowserContext, Locator, Page } from "playwright";
 import { humanClickLocator, humanPause, humanTypeLocator } from "./human";
+import {
+  dismissCookieBanner,
+  recoverInstagramSurface,
+} from "./instagram-landing";
 import { submitInstagramTwoFactor } from "./instagram-two-factor";
 import type { LoginStepHandler } from "./login-steps";
 
@@ -160,66 +164,6 @@ function submitCandidates(page: Page): Locator[] {
   ];
 }
 
-async function dismissCookieBanner(
-  page: Page,
-  steps: LoginStepHandler,
-): Promise<void> {
-  const candidates = [
-    page.getByRole("button", { name: /allow all cookies|permitir todas/i }),
-    page.locator('[data-testid="cookie-policy-banner-accept"]'),
-  ];
-  for (const loc of candidates) {
-    const btn = loc.first();
-    if (await btn.isVisible({ timeout: 2000 }).catch(() => false)) {
-      steps.log("cookies", "Aceptando banner de cookies");
-      await humanClickLocator(btn);
-      await humanPause(400, 900);
-      await steps.screenshot("cookies-accepted");
-      return;
-    }
-  }
-  steps.log("cookies", "Sin banner de cookies");
-}
-
-async function isTabletPromoPage(page: Page): Promise<boolean> {
-  return page
-    .getByText(/aplicación para tabletas|tablet application|abrir instagram/i)
-    .first()
-    .isVisible({ timeout: 2000 })
-    .catch(() => false);
-}
-
-async function clickLoginEntry(
-  page: Page,
-  steps: LoginStepHandler,
-): Promise<boolean> {
-  const entryCandidates: Locator[] = [
-    page.locator('a[href*="/accounts/login"]'),
-    page.getByRole("link", { name: /iniciar sesión/i }),
-    page.getByRole("link", { name: /log in/i }),
-    page.getByText(/iniciar sesión o registrarte/i),
-    page.getByText(/log in or sign up/i),
-    page.locator("a, button, [role='button']").filter({
-      hasText: /iniciar sesión|log in/i,
-    }),
-  ];
-
-  for (const loc of entryCandidates) {
-    const el = loc.first();
-    if (!(await el.isVisible({ timeout: 2000 }).catch(() => false))) {
-      continue;
-    }
-    const label = (await el.innerText().catch(() => "")).trim() || "login";
-    steps.log("login_link", `Clic en «${label.slice(0, 60)}»`);
-    await humanClickLocator(el);
-    await humanPause(1000, 1800);
-    await steps.screenshot("after-login-link");
-    return true;
-  }
-  steps.log("login_link", "No se encontró enlace «Iniciar sesión»");
-  return false;
-}
-
 /** Landing tablet / home sin inputs: abrir formulario de login. */
 async function navigateToLoginForm(
   page: Page,
@@ -231,14 +175,13 @@ async function navigateToLoginForm(
     return true;
   }
 
-  if (await isTabletPromoPage(page)) {
-    steps.log("tablet_promo", "Página promo tablet detectada");
-    await steps.screenshot("tablet-promo");
+  const surface = await recoverInstagramSurface(page, steps);
+  if (surface === "login") {
+    steps.log("form", "Formulario visible tras salir de landing tablet");
+    return true;
   }
 
-  await clickLoginEntry(page, steps);
-
-  let found = await firstVisible(usernameCandidates(page), 12_000);
+  const found = await firstVisible(usernameCandidates(page), 12_000);
   if (found) {
     steps.log("form", "Formulario visible tras enlace de login");
     return true;
@@ -421,6 +364,7 @@ export async function attemptInstagramLogin(
           options.twoFactorCode,
           url,
           steps,
+          { preferCurrentPage: true },
         );
       }
       if (shouldWaitForManualVerification()) {
