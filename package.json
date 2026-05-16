@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "concurrently \"next dev\" \"bun run workers:dev\"",
     "build": "bunx --bun prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
@@ -13,6 +13,8 @@
     "db:seed": "bunx --bun prisma db seed",
     "automation:browsers": "playwright install chromium",
     "worker:instagram": "bun workers/process-instagram-account.worker.ts",
+    "workers:instagram": "bun run worker:instagram",
+    "workers:dev": "bun run dev/workers.ts",
     "postinstall": "bunx --bun prisma generate"
   },
   "dependencies": {
@@ -24,6 +26,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
+    "concurrently": "^9.2.1",
     "date-fns": "^4.1.0",
     "dotenv": "^17.4.2",
     "embla-carousel-react": "^8.6.0",

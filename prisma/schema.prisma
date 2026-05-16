@@ -10,6 +10,7 @@ datasource db {
 enum InstagramAccountStatus {
   ACTIVE
   PENDING
+  TWO_FACTOR_REQUIRED
   BLOCKED
   DELETED
 }
@@ -20,6 +21,7 @@ enum InstagramLoginJobStatus {
   SUCCEEDED
   FAILED
   CANCELLED
+  WAITING_TWO_FACTOR
 }
 
 enum InstagramAccountLogLevel {
@@ -30,40 +32,45 @@ enum InstagramAccountLogLevel {
 
 /// Cuenta de Instagram gestionada en Nicogram (workspace id = id).
 model InstagramAccount {
-  id              String                 @id @default(uuid())
-  username        String                 @unique
+  id                     String                 @id @default(uuid())
+  username               String                 @unique
   /// Nombre visible en el perfil de Instagram.
-  displayName     String?
+  displayName            String?
   /// PK numérico de Instagram (cuando se conozca tras sincronizar).
-  instagramPk     String?                @unique
+  instagramPk            String?                @unique
   /**
    * AES-256-GCM ciphertext (base64), IV y etiqueta; la clave viene de SECRET_KEY.
    */
-  passwordCipher  String
-  passwordIv      String
-  passwordAuthTag String
-  imageURL        String?
-  biography       String?
-  followersCount  Int?
-  followingCount  Int?
-  mediaCount      Int?
-  isPrivate       Boolean                @default(false)
-  isVerified      Boolean                @default(false)
+  passwordCipher         String
+  passwordIv             String
+  passwordAuthTag        String
+  imageURL               String?
+  biography              String?
+  followersCount         Int?
+  followingCount         Int?
+  mediaCount             Int?
+  isPrivate              Boolean                @default(false)
+  isVerified             Boolean                @default(false)
   /// Etiqueta libre para agrupar cuentas en la UI (p. ej. "clientes", "test").
-  groupLabel      String?
+  groupLabel             String?
   /// Notas internas; no se muestran al usuario final de Instagram.
-  notes           String?
-  status          InstagramAccountStatus @default(PENDING)
+  notes                  String?
+  status                 InstagramAccountStatus @default(PENDING)
   /// Motivo del último cambio de estado (login fallido, bloqueo, etc.).
-  statusReason    String?
-  statusChangedAt DateTime               @default(now())
-  lastLoginAt     DateTime?
-  lastSyncedAt    DateTime?
-  deletedAt       DateTime?
+  statusReason           String?
+  statusChangedAt        DateTime               @default(now())
+  lastLoginAt            DateTime?
+  lastSyncedAt           DateTime?
+  deletedAt              DateTime?
   /// Orden manual en el listado principal (menor = primero).
-  sortOrder       Int                    @default(0)
-  createdAt       DateTime               @default(now())
-  updatedAt       DateTime               @updatedAt
+  sortOrder              Int                    @default(0)
+  /// URL de Instagram al pedir 2FA (perfil del navegador conserva la sesión parcial).
+  twoFactorCheckpointUrl String?
+  /// Código 2FA enviado desde la UI (efímero, se borra tras usarlo).
+  twoFactorCode          String?
+  twoFactorCodeExpiresAt DateTime?
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
 
   session   InstagramAccountSession?
   proxy     InstagramAccountProxy?

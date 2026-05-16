@@ -1,96 +1,69 @@
 import { launchHumanBrowser, resolveHeadless } from "@/lib/automation/browser";
 import { humanPause } from "@/lib/automation/human";
-import {
-  attemptInstagramLogin,
-  shouldWaitForManualVerification,
-} from "@/lib/automation/instagram-login";
+import { attemptInstagramLogin } from "@/lib/automation/instagram-login";
 import { createLoginStepHandlerWithPage } from "@/lib/automation/login-steps";
 import { decryptCredential } from "@/lib/crypto-password";
-import {
-  encryptSessionCookies,
-  type InstagramSessionCookie,
-} from "@/lib/crypto-session";
 import { appendAccountLog } from "@/lib/worker/account-logs";
+import {
+  buildProxy,
+  toSessionCookies,
+  type WorkerAccount,
+} from "@/lib/worker/account-session";
+import {
+  finalizeLoginSuccess,
+  finalizeTwoFactorRequired,
+} from "@/lib/worker/finalize-login";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import type { PrismaClient } from "../../../generated/prisma";
 
-type PendingAccount = {
-  id: string;
-  username: string;
-  passwordCipher: string;
-  passwordIv: string;
-  passwordAuthTag: string;
-  proxy: {
-    protocol: string;
-    host: string;
-    port: number;
-    username: string | null;
-    passwordCipher: string | null;
-    passwordIv: string | null;
-    passwordAuthTag: string | null;
-  } | null;
-};
+export type { WorkerAccount };
 
-function toSessionCookies(
-  cookies: Awaited<
-    ReturnType<Awaited<ReturnType<typeof launchHumanBrowser>>["cookies"]>
-  >,
-): InstagramSessionCookie[] {
-  const relevant = new Set([
-    "sessionid",
-    "csrftoken",
-    "ds_user_id",
-    "mid",
-    "ig_did",
-    "rur",
+async function finalizeFailure(
+  prisma: PrismaClient,
+  accountId: string,
+  jobId: string,
+  opts: {
+    accountStatus: "PENDING" | "BLOCKED";
+    statusReason: string;
+    jobError: string;
+    logEvent: string;
+    logMessage: string;
+    logLevel: "WARN" | "ERROR";
+    metadata?: Record<string, string>;
+  },
+): Promise<void> {
+  const now = new Date();
+  await prisma.$transaction([
+    prisma.instagramAccount.update({
+      where: { id: accountId },
+      data: {
+        status: opts.accountStatus,
+        statusReason: opts.statusReason,
+        statusChangedAt: now,
+      },
+    }),
+    prisma.instagramLoginJob.update({
+      where: { id: jobId },
+      data: {
+        status: "FAILED",
+        completedAt: now,
+        errorMessage: opts.jobError,
+      },
+    }),
   ]);
-  return cookies
-    .filter((c) => relevant.has(c.name))
-    .map((c) => ({
-      name: c.name,
-      value: c.value,
-      domain: c.domain,
-      path: c.path,
-      expires: c.expires,
-      httpOnly: c.httpOnly,
-      secure: c.secure,
-      sameSite: c.sameSite as InstagramSessionCookie["sameSite"],
-    }));
-}
-
-function buildProxy(proxy: NonNullable<PendingAccount["proxy"]>): {
-  server: string;
-  username?: string;
-  password?: string;
-} {
-  const server = `${proxy.protocol}://${proxy.host}:${proxy.port}`;
-  let password: string | undefined;
-  if (proxy.passwordCipher && proxy.passwordIv && proxy.passwordAuthTag) {
-    password = decryptCredential(
-      proxy.passwordCipher,
-      proxy.passwordIv,
-      proxy.passwordAuthTag,
-    );
-  }
-  return {
-    server,
-    username: proxy.username ?? undefined,
-    password,
-  };
+  await appendAccountLog(prisma, accountId, opts.logEvent, opts.logMessage, {
+    level: opts.logLevel,
+    metadata: opts.metadata,
+  });
+  console.warn(`[fail] cuenta ${accountId}: ${opts.statusReason}`);
 }
 
 export async function processPendingAccount(
   prisma: PrismaClient,
-  account: PendingAccount,
+  account: WorkerAccount,
 ): Promise<void> {
-  let headless = resolveHeadless();
-  if (shouldWaitForManualVerification() && headless) {
-    console.warn(
-      "  2FA manual requiere ventana visible → AUTOMATION_HEADLESS=false",
-    );
-    headless = false;
-  }
+  const headless = resolveHeadless();
   const profileDir = path.join(
     process.cwd(),
     ".automation-profiles",
@@ -168,9 +141,20 @@ export async function processPendingAccount(
     );
 
     if (!result.ok) {
+      if (result.code === "two_factor_required") {
+        await steps.screenshot("two-factor-pending-ui");
+        await finalizeTwoFactorRequired(
+          prisma,
+          account.id,
+          job.id,
+          result.checkpointUrl ?? page.url(),
+          account.username,
+        );
+        return;
+      }
+
       const stayPending =
         result.code === "challenge_required" ||
-        result.code === "two_factor_required" ||
         result.code === "timeout" ||
         result.code === "login_form_not_found";
 
@@ -207,50 +191,13 @@ export async function processPendingAccount(
       return;
     }
 
-    const encrypted = encryptSessionCookies(sessionCookies);
-    const now = new Date();
-
-    await prisma.$transaction([
-      prisma.instagramAccountSession.upsert({
-        where: { instagramAccountId: account.id },
-        create: {
-          instagramAccountId: account.id,
-          ...encrypted,
-          validatedAt: now,
-        },
-        update: {
-          ...encrypted,
-          validatedAt: now,
-        },
-      }),
-      prisma.instagramAccount.update({
-        where: { id: account.id },
-        data: {
-          status: "ACTIVE",
-          statusReason: null,
-          statusChangedAt: now,
-          lastLoginAt: now,
-        },
-      }),
-      prisma.instagramLoginJob.update({
-        where: { id: job.id },
-        data: {
-          status: "SUCCEEDED",
-          completedAt: now,
-          errorMessage: null,
-        },
-      }),
-    ]);
-
-    await appendAccountLog(
+    await finalizeLoginSuccess(
       prisma,
       account.id,
-      "login_succeeded",
-      "Sesión iniciada correctamente.",
-      { metadata: { cookieCount: sessionCookies.length } },
+      job.id,
+      sessionCookies,
+      account.username,
     );
-
-    console.log(`[ok] @${account.username} → ACTIVE`);
   } catch (e) {
     const message =
       e instanceof Error ? e.message : "Error desconocido en el navegador.";
@@ -263,7 +210,7 @@ export async function processPendingAccount(
         console.warn(`  captura: ${shot}`);
       }
     } catch {
-      /* ignore screenshot errors */
+      /* ignore */
     }
     await finalizeFailure(prisma, account.id, job.id, {
       accountStatus: "PENDING",
@@ -277,44 +224,4 @@ export async function processPendingAccount(
     await humanPause(300, 600);
     await context.close();
   }
-}
-
-async function finalizeFailure(
-  prisma: PrismaClient,
-  accountId: string,
-  jobId: string,
-  opts: {
-    accountStatus: "PENDING" | "BLOCKED";
-    statusReason: string;
-    jobError: string;
-    logEvent: string;
-    logMessage: string;
-    logLevel: "WARN" | "ERROR";
-    metadata?: Record<string, string>;
-  },
-): Promise<void> {
-  const now = new Date();
-  await prisma.$transaction([
-    prisma.instagramAccount.update({
-      where: { id: accountId },
-      data: {
-        status: opts.accountStatus,
-        statusReason: opts.statusReason,
-        statusChangedAt: now,
-      },
-    }),
-    prisma.instagramLoginJob.update({
-      where: { id: jobId },
-      data: {
-        status: "FAILED",
-        completedAt: now,
-        errorMessage: opts.jobError,
-      },
-    }),
-  ]);
-  await appendAccountLog(prisma, accountId, opts.logEvent, opts.logMessage, {
-    level: opts.logLevel,
-    metadata: opts.metadata,
-  });
-  console.warn(`[fail] cuenta ${accountId}: ${opts.statusReason}`);
 }

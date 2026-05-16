@@ -3,7 +3,7 @@
 import { encryptCredential } from "@/lib/crypto-password";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
-import { Prisma } from "../../generated/prisma";
+import { Prisma, type InstagramAccount } from "../../generated/prisma";
 
 export type CreateInstagramAccountResult =
   | { ok: true }
@@ -115,4 +115,22 @@ export async function deleteInstagramAccountAction(
     }
     return { ok: false, error: "No se pudo eliminar la cuenta." };
   }
+}
+
+export async function listInstagramAccountAction(
+  limit: number,
+  offset: number,
+): Promise<{
+  accounts: InstagramAccount[];
+  total: number;
+}> {
+  const [accounts, total] = await Promise.all([
+    prisma.instagramAccount.findMany({
+      orderBy: { createdAt: "desc" },
+      skip: offset,
+      take: limit,
+    }),
+    prisma.instagramAccount.count(),
+  ]);
+  return { accounts, total };
 }

@@ -1,48 +1,58 @@
+import { listInstagramAccountAction } from "@/actions/instagram-account";
 import { AccountAvatar } from "@/components/account-avatar";
 import AddAccountDialog from "@/components/add-account-dialog";
 import { RemoveAccountButton } from "@/components/remove-account-button";
+import { TwoFactorForm } from "@/components/two-factor-form";
 import { Badge, badgeVariants } from "@/components/ui/badge";
-import { prisma } from "@/lib/prisma";
+import { Spinner } from "@/components/ui/spinner";
 import type { VariantProps } from "class-variance-authority";
 import Link from "next/link";
-import type {
-  InstagramAccount,
-  InstagramAccountStatus,
-} from "../../generated/prisma";
+import type { InstagramAccountStatus } from "../../generated/prisma";
 import { cn } from "@/lib/utils";
-import { Spinner } from "@/components/ui/spinner";
 
-type AccountOption = Pick<
-  InstagramAccount,
-  "id" | "username" | "imageURL" | "status"
->;
+// Props type accepting a promise containing pagination params
+type Props = {
+  searchParams: Promise<{ page?: string; limit?: string }>;
+};
 
+// Badge variants for status
 type BadgeVariant = NonNullable<VariantProps<typeof badgeVariants>["variant"]>;
 
-const STATUS_LABEL = {
+// Map status values to display labels
+const STATUS_LABEL: Record<InstagramAccountStatus, string> = {
   ACTIVE: "Activa",
   PENDING: "Pendiente",
+  TWO_FACTOR_REQUIRED: "2FA",
   BLOCKED: "Bloqueada",
   DELETED: "Eliminada",
-} as const satisfies Record<InstagramAccountStatus, string>;
+};
 
+// Map status values to badge variants
 function statusBadgeVariant(status: InstagramAccountStatus): BadgeVariant {
   switch (status) {
     case "ACTIVE":
       return "default";
     case "PENDING":
       return "secondary";
+    case "TWO_FACTOR_REQUIRED":
+      return "outline";
     case "BLOCKED":
     case "DELETED":
       return "destructive";
+    default:
+      return "default";
   }
 }
 
-export default async function Home() {
-  const accounts: AccountOption[] = await prisma.instagramAccount.findMany({
-    orderBy: { username: "asc" },
-    select: { id: true, username: true, imageURL: true, status: true },
-  });
+// Main page component
+export default async function Home({ searchParams }: Props) {
+  const params = await searchParams;
+
+  const pageNum = Number(params.page ?? "1");
+  const limitNum = Number(params.limit ?? "10");
+  const offset = (pageNum - 1) * limitNum;
+
+  const { accounts } = await listInstagramAccountAction(limitNum, offset);
 
   return (
     <div className="flex min-h-full flex-1 flex-col items-center px-4 py-16 font-sans">
@@ -78,8 +88,17 @@ export default async function Home() {
             {accounts.map((account) => (
               <li key={account.id} className="flex gap-2 items-center relative">
                 {account.status === "PENDING" && (
-                  <div className="absolute left-0 top-0 bg-black w-full h-full flex items-center justify-center">
+                  <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-black/70">
                     <Spinner />
+                  </div>
+                )}
+                {account.status === "TWO_FACTOR_REQUIRED" && (
+                  <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-black/60 p-3">
+                    <TwoFactorForm
+                      accountId={account.id}
+                      username={account.username}
+                      statusReason={account.statusReason}
+                    />
                   </div>
                 )}
                 <Link
@@ -88,11 +107,12 @@ export default async function Home() {
                       ? `/workspace/${account.id}`
                       : "#"
                   }
-                  style={{}}
                   className={cn(
                     "flex min-w-0 flex-1 items-center justify-between gap-4 rounded-2xl border border-zinc-200 bg-white px-5 py-4 shadow-sm transition-colors hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700 dark:hover:bg-zinc-800/80",
-                    account.status === "PENDING" &&
-                      "opacity-50 cursor-not-allowed animate-pulse",
+                    (account.status === "PENDING" ||
+                      account.status === "TWO_FACTOR_REQUIRED") &&
+                      "opacity-50 cursor-not-allowed",
+                    account.status === "PENDING" && "animate-pulse",
                     (account.status === "BLOCKED" ||
                       account.status === "DELETED") &&
                       "opacity-60 cursor-not-allowed line-through",

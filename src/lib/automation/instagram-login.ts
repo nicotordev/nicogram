@@ -1,5 +1,6 @@
 import type { BrowserContext, Locator, Page } from "playwright";
 import { humanClickLocator, humanPause, humanTypeLocator } from "./human";
+import { submitInstagramTwoFactor } from "./instagram-two-factor";
 import type { LoginStepHandler } from "./login-steps";
 
 const LOGIN_URL = "https://www.instagram.com/accounts/login/";
@@ -17,17 +18,20 @@ export type InstagramLoginResult =
         | "login_form_not_found"
         | "unknown";
       message: string;
+      checkpointUrl?: string;
     };
 
 export type AttemptInstagramLoginOptions = {
   steps?: LoginStepHandler;
+  /** Si está definido, al llegar a 2FA se envía automáticamente a Instagram. */
+  twoFactorCode?: string;
 };
 
 const DEFAULT_MANUAL_2FA_WAIT_MS = 5 * 60 * 1000;
 
-/** Si true, al detectar 2FA/challenge el navegador queda abierto para completar a mano. */
+/** Solo si MANUAL_2FA=true: esperar en el navegador (legacy). Por defecto la UI envía el código. */
 export function shouldWaitForManualVerification(): boolean {
-  return process.env.MANUAL_2FA !== "false";
+  return process.env.MANUAL_2FA === "true";
 }
 
 function manualWaitMs(): number {
@@ -411,13 +415,22 @@ export async function attemptInstagramLogin(
     }
     if (url.includes("/two_factor")) {
       await steps.screenshot("two-factor");
+      if (options.twoFactorCode) {
+        return submitInstagramTwoFactor(
+          page,
+          options.twoFactorCode,
+          url,
+          steps,
+        );
+      }
       if (shouldWaitForManualVerification()) {
         return waitForManualVerification(page, steps, "two_factor");
       }
       return {
         ok: false,
         code: "two_factor_required",
-        message: "La cuenta requiere autenticación en dos pasos.",
+        message: "Introduce el código 2FA en Nicogram.",
+        checkpointUrl: url,
       };
     }
 
