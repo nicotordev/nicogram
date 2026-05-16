@@ -7,7 +7,7 @@ export function WorkspaceNav({ workspaceId }: { workspaceId: string }) {
   const pathname = usePathname();
   const base = `/workspace/${workspaceId}`;
   const items = [
-    { href: base, label: "Resumen", active: pathname === base },
+    { href: base, label: "Perfil", active: pathname === base },
     {
       href: `${base}/settings`,
       label: "Ajustes",

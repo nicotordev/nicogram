@@ -1,3 +1,9 @@
+"use client";
+
+import { normalizeInstagramImageUrl } from "@/lib/instagram-profile";
+import { proxiedInstagramImageUrl } from "@/lib/instagram-image-proxy";
+import { useState } from "react";
+
 export function AccountAvatar({
   imageURL,
   username,
@@ -11,15 +17,18 @@ export function AccountAvatar({
 }) {
   const initial = username.slice(0, 1).toUpperCase();
   const dimStyle = { width: size, height: size };
+  const src = proxiedInstagramImageUrl(normalizeInstagramImageUrl(imageURL));
+  const [failed, setFailed] = useState(false);
 
-  if (imageURL) {
+  if (src && !failed) {
     return (
       <img
-        src={imageURL}
+        src={src}
         alt={`Avatar de @${username}`}
         width={size}
         height={size}
         className={`shrink-0 rounded-full object-cover ring-1 ring-zinc-200 dark:ring-zinc-700 ${className}`}
+        onError={() => setFailed(true)}
       />
     );
   }

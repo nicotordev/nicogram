@@ -30,6 +30,13 @@ enum InstagramAccountLogLevel {
   ERROR
 }
 
+enum InstagramMediaType {
+  IMAGE
+  VIDEO
+  CAROUSEL
+  REEL
+}
+
 /// Cuenta de Instagram gestionada en Nicogram (workspace id = id).
 model InstagramAccount {
   id                     String                 @id @default(uuid())
@@ -76,6 +83,7 @@ model InstagramAccount {
   proxy     InstagramAccountProxy?
   loginJobs InstagramLoginJob[]
   logs      InstagramAccountLog[]
+  media     InstagramMedia[]
 
   @@index([status])
   @@index([status, sortOrder])
@@ -146,4 +154,31 @@ model InstagramAccountLog {
 
   @@index([instagramAccountId, createdAt])
   @@index([event])
+}
+
+/// Publicación sincronizada desde Instagram (grid del perfil).
+model InstagramMedia {
+  id                 String             @id @default(uuid())
+  instagramAccountId String
+  instagramAccount   InstagramAccount   @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  /// ID numérico de Instagram (string).
+  instagramMediaPk   String
+  shortcode          String?
+  caption            String?
+  mediaType          InstagramMediaType @default(IMAGE)
+  thumbnailUrl       String?
+  permalink          String?
+  likeCount          Int?
+  commentCount       Int?
+  takenAt            DateTime?
+  /// Publicación fijada en el perfil de Instagram.
+  isPinned           Boolean            @default(false)
+  /// Oculta en Nicogram sin borrar en Instagram.
+  isArchived         Boolean            @default(false)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@unique([instagramAccountId, instagramMediaPk])
+  @@index([instagramAccountId, isPinned, takenAt])
+  @@index([instagramAccountId, isArchived])
 }
