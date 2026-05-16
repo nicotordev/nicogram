@@ -7,9 +7,35 @@ datasource db {
   provider = "sqlite"
 }
 
+enum InstagramAccountStatus {
+  ACTIVE
+  PENDING
+  BLOCKED
+  DELETED
+}
+
+enum InstagramLoginJobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum InstagramAccountLogLevel {
+  INFO
+  WARN
+  ERROR
+}
+
+/// Cuenta de Instagram gestionada en Nicogram (workspace id = id).
 model InstagramAccount {
-  id              String   @id @default(uuid())
-  username        String   @unique
+  id              String                 @id @default(uuid())
+  username        String                 @unique
+  /// Nombre visible en el perfil de Instagram.
+  displayName     String?
+  /// PK numérico de Instagram (cuando se conozca tras sincronizar).
+  instagramPk     String?                @unique
   /**
    * AES-256-GCM ciphertext (base64), IV y etiqueta; la clave viene de SECRET_KEY.
    */
@@ -17,6 +43,100 @@ model InstagramAccount {
   passwordIv      String
   passwordAuthTag String
   imageURL        String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  biography       String?
+  followersCount  Int?
+  followingCount  Int?
+  mediaCount      Int?
+  isPrivate       Boolean                @default(false)
+  isVerified      Boolean                @default(false)
+  /// Etiqueta libre para agrupar cuentas en la UI (p. ej. "clientes", "test").
+  groupLabel      String?
+  /// Notas internas; no se muestran al usuario final de Instagram.
+  notes           String?
+  status          InstagramAccountStatus @default(PENDING)
+  /// Motivo del último cambio de estado (login fallido, bloqueo, etc.).
+  statusReason    String?
+  statusChangedAt DateTime               @default(now())
+  lastLoginAt     DateTime?
+  lastSyncedAt    DateTime?
+  deletedAt       DateTime?
+  /// Orden manual en el listado principal (menor = primero).
+  sortOrder       Int                    @default(0)
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  session   InstagramAccountSession?
+  proxy     InstagramAccountProxy?
+  loginJobs InstagramLoginJob[]
+  logs      InstagramAccountLog[]
+
+  @@index([status])
+  @@index([status, sortOrder])
+  @@index([groupLabel])
+}
+
+/// Sesión de Instagram (cookies cifradas). Sustituye el token plano único.
+model InstagramAccountSession {
+  id                 String           @id @default(uuid())
+  instagramAccountId String           @unique
+  instagramAccount   InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  /**
+   * JSON cifrado con cookies de sesión (sessionid, csrftoken, mid, ds_user_id, etc.).
+   */
+  cookiesCipher      String
+  cookiesIv          String
+  cookiesAuthTag     String
+  expiresAt          DateTime?
+  validatedAt        DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+}
+
+/// Proxy opcional dedicado a una cuenta.
+model InstagramAccountProxy {
+  id                 String           @id @default(uuid())
+  instagramAccountId String           @unique
+  instagramAccount   InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  protocol           String           @default("http")
+  host               String
+  port               Int
+  username           String?
+  passwordCipher     String?
+  passwordIv         String?
+  passwordAuthTag    String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+}
+
+/// Cola de intentos de login / activación (PENDING → ACTIVE).
+model InstagramLoginJob {
+  id                 String                  @id @default(uuid())
+  instagramAccountId String
+  instagramAccount   InstagramAccount        @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  status             InstagramLoginJobStatus @default(QUEUED)
+  attempt            Int                     @default(1)
+  errorMessage       String?
+  startedAt          DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  @@index([instagramAccountId, status])
+  @@index([status, createdAt])
+}
+
+/// Registro de eventos por cuenta (auditoría y depuración).
+model InstagramAccountLog {
+  id                 String                   @id @default(uuid())
+  instagramAccountId String
+  instagramAccount   InstagramAccount         @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  level              InstagramAccountLogLevel @default(INFO)
+  /// Código estable, p. ej. login_started, session_expired.
+  event              String
+  message            String
+  metadata           Json?
+  createdAt          DateTime                 @default(now())
+
+  @@index([instagramAccountId, createdAt])
+  @@index([event])
 }
