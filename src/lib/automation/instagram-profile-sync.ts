@@ -13,6 +13,7 @@ import {
   extractProfilePictureFromDom,
 } from "@/lib/automation/instagram-profile-dom";
 import { createLoginStepHandlerWithPage } from "@/lib/automation/login-steps";
+import { cacheInstagramImageFromBrowser } from "@/lib/instagram-image-cache";
 import {
   domExtractToProfile,
   mergeProfileSync,
@@ -21,7 +22,6 @@ import {
   parseProfileFromHtml,
   type InstagramProfileSync,
 } from "@/lib/instagram-profile";
-import { cacheInstagramImageFromBrowser } from "@/lib/instagram-image-cache";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page, Response } from "playwright";
@@ -199,7 +199,11 @@ export async function fetchInstagramProfileViaBrowser(
       );
     }
 
-    profile = await cacheProfileImages(page.request, options.accountId, profile);
+    profile = await cacheProfileImages(
+      page.request,
+      options.accountId,
+      profile,
+    );
 
     await steps.screenshot("sync-profile-ok");
     return profile;
@@ -215,11 +219,7 @@ async function cacheProfileImages(
   profile: InstagramProfileSync,
 ): Promise<InstagramProfileSync> {
   const imageURL = profile.imageURL
-    ? await cacheInstagramImageFromBrowser(
-        request,
-        accountId,
-        profile.imageURL,
-      )
+    ? await cacheInstagramImageFromBrowser(request, accountId, profile.imageURL)
     : null;
 
   const media = await Promise.all(
