@@ -1,4 +1,5 @@
 import { AccountAvatar } from "@/components/account-avatar";
+import { RemoveAccountButton } from "@/components/remove-account-button";
 import { getWorkspaceAccount } from "@/lib/workspace-account";
 import { notFound } from "next/navigation";
 
@@ -98,6 +99,24 @@ export default async function WorkspaceSettingsPage({ params }: Props) {
           </p>
         </div>
       </dl>
+
+      <section className="rounded-2xl border border-destructive/25 bg-destructive/5 p-5 dark:bg-destructive/10">
+        <h3 className="text-sm font-semibold text-destructive">
+          Zona peligrosa
+        </h3>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Elimina esta cuenta de Nicogram. Los datos cifrados se borrarán de la
+          base de datos local.
+        </p>
+        <div className="mt-4">
+          <RemoveAccountButton
+            accountId={account.id}
+            redirectHome
+            trigger="button"
+            username={account.username}
+          />
+        </div>
+      </section>
     </main>
   );
 }
