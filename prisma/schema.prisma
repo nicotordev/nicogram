@@ -6,3 +6,12 @@ generator client {
 datasource db {
   provider = "sqlite"
 }
+
+model InstagramAccount {
+  id        String   @id @default(uuid())
+  username  String   @unique
+  password  String
+  imageURL  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
