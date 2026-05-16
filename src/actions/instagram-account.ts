@@ -60,6 +60,16 @@ export async function createInstagramAccountAction(
         passwordIv: encrypted.passwordIv,
         passwordAuthTag: encrypted.passwordAuthTag,
         imageURL,
+        status: "PENDING",
+        loginJobs: {
+          create: { status: "QUEUED" },
+        },
+        logs: {
+          create: {
+            event: "account_created",
+            message: "Cuenta registrada; pendiente de login automático.",
+          },
+        },
       },
     });
     revalidatePath("/");
