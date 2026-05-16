@@ -74,20 +74,30 @@ export function ProfileHeader({ profile }: Props) {
               </span>
             </li>
             <li className="text-center sm:text-left">
-              <span className="block font-semibold text-zinc-900 dark:text-zinc-50">
-                {formatCount(profile.followersCount)}
-              </span>
-              <span className="text-sm text-zinc-600 dark:text-zinc-400">
-                seguidores
-              </span>
+              <Link
+                href={`/workspace/${profile.id}/relations?tab=followers`}
+                className="block transition-opacity hover:opacity-80"
+              >
+                <span className="block font-semibold text-zinc-900 dark:text-zinc-50">
+                  {formatCount(profile.followersCount)}
+                </span>
+                <span className="text-sm text-zinc-600 dark:text-zinc-400">
+                  seguidores
+                </span>
+              </Link>
             </li>
             <li className="text-center sm:text-left">
-              <span className="block font-semibold text-zinc-900 dark:text-zinc-50">
-                {formatCount(profile.followingCount)}
-              </span>
-              <span className="text-sm text-zinc-600 dark:text-zinc-400">
-                seguidos
-              </span>
+              <Link
+                href={`/workspace/${profile.id}/relations?tab=following`}
+                className="block transition-opacity hover:opacity-80"
+              >
+                <span className="block font-semibold text-zinc-900 dark:text-zinc-50">
+                  {formatCount(profile.followingCount)}
+                </span>
+                <span className="text-sm text-zinc-600 dark:text-zinc-400">
+                  seguidos
+                </span>
+              </Link>
             </li>
           </ul>
 

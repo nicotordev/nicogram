@@ -37,6 +37,12 @@ enum InstagramMediaType {
   REEL
 }
 
+/// Seguidor o seguido sincronizado desde Instagram.
+enum InstagramRelationKind {
+  FOLLOWER
+  FOLLOWING
+}
+
 /// Cuenta de Instagram gestionada en Nicogram (workspace id = id).
 model InstagramAccount {
   id                     String                 @id @default(uuid())
@@ -68,6 +74,7 @@ model InstagramAccount {
   statusChangedAt        DateTime               @default(now())
   lastLoginAt            DateTime?
   lastSyncedAt           DateTime?
+  lastRelationsSyncedAt  DateTime?
   deletedAt              DateTime?
   /// Orden manual en el listado principal (menor = primero).
   sortOrder              Int                    @default(0)
@@ -84,6 +91,7 @@ model InstagramAccount {
   loginJobs InstagramLoginJob[]
   logs      InstagramAccountLog[]
   media     InstagramMedia[]
+  relations InstagramRelation[]
 
   @@index([status])
   @@index([status, sortOrder])
@@ -181,4 +189,24 @@ model InstagramMedia {
   @@unique([instagramAccountId, instagramMediaPk])
   @@index([instagramAccountId, isPinned, takenAt])
   @@index([instagramAccountId, isArchived])
+}
+
+/// Usuario de Instagram en la lista de seguidores o seguidos de una cuenta.
+model InstagramRelation {
+  id                 String                @id @default(uuid())
+  instagramAccountId String
+  instagramAccount   InstagramAccount      @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  kind               InstagramRelationKind
+  instagramPk        String
+  username           String
+  fullName           String?
+  imageURL           String?
+  isVerified         Boolean               @default(false)
+  isPrivate          Boolean               @default(false)
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  @@unique([instagramAccountId, kind, username])
+  @@index([instagramAccountId, kind])
+  @@index([instagramAccountId, username])
 }

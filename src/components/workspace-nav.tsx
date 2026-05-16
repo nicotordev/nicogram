@@ -9,6 +9,11 @@ export function WorkspaceNav({ workspaceId }: { workspaceId: string }) {
   const items = [
     { href: base, label: "Perfil", active: pathname === base },
     {
+      href: `${base}/relations`,
+      label: "Audiencia",
+      active: pathname.startsWith(`${base}/relations`),
+    },
+    {
       href: `${base}/settings`,
       label: "Ajustes",
       active: pathname.startsWith(`${base}/settings`),

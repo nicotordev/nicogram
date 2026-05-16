@@ -52,8 +52,9 @@ export async function extractProfileFromDom(
 ): Promise<DomProfileExtract> {
   const imageURL = await extractProfilePictureFromDom(page, username);
 
-  return ((user) => {
+  const dom = await page.evaluate((user) => {
     const origin = "https://www.instagram.com";
+    const profileUser = user.toLowerCase();
 
     function parseCount(raw: string): number {
       const t = raw.trim().replace(/\s/g, "");
@@ -63,6 +64,56 @@ export async function extractProfileFromDom(
         return Number.parseInt(n.replace(/\./g, ""), 10) || 0;
       }
       return Number.parseInt(n.replace(/[,.]/g, ""), 10) || 0;
+    }
+
+    function parseEngagementCount(
+      raw: string | null | undefined,
+    ): number | null {
+      if (!raw) return null;
+      const t = raw.trim().replace(/\s/g, "");
+      if (!t) return null;
+      const n = t.replace(/[^\d,.]/g, "");
+      if (/^\d{1,3}(\.\d{3})+$/.test(n)) {
+        return Number.parseInt(n.replace(/\./g, ""), 10) || null;
+      }
+      const parsed = Number.parseInt(n.replace(/[,.]/g, ""), 10);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+
+    function engagementFromAriaLabel(label: string): {
+      likes: number | null;
+      comments: number | null;
+    } {
+      const lower = label.toLowerCase();
+      const likesM = lower.match(/([\d.,]+)\s*(me gusta|likes?)\b/);
+      const commentsM = lower.match(/([\d.,]+)\s*(comentarios|comments?)\b/);
+      return {
+        likes: likesM ? parseEngagementCount(likesM[1]!) : null,
+        comments: commentsM ? parseEngagementCount(commentsM[1]!) : null,
+      };
+    }
+
+    function engagementFromOverlay(link: Element): {
+      likes: number | null;
+      comments: number | null;
+    } {
+      const lis = link.querySelectorAll("ul li");
+      if (lis.length >= 2) {
+        return {
+          likes: parseEngagementCount(lis[0]?.textContent),
+          comments: parseEngagementCount(lis[1]?.textContent),
+        };
+      }
+      const spans = link.querySelectorAll("span");
+      const nums: number[] = [];
+      for (const span of spans) {
+        const n = parseEngagementCount(span.textContent);
+        if (n != null && n > 0) nums.push(n);
+      }
+      if (nums.length >= 2) {
+        return { likes: nums[0]!, comments: nums[1]! };
+      }
+      return { likes: null, comments: null };
     }
 
     function isPinIconPresent(root: ParentNode): boolean {
@@ -131,14 +182,43 @@ export async function extractProfileFromDom(
     const h1 = header?.querySelector("h2, h1");
     const displayName = h1?.textContent?.trim() || null;
 
+    function isProfileOwnerPostHref(href: string): boolean {
+      if (/^\/p\/[A-Za-z0-9_-]+\/?$/i.test(href)) return true;
+      if (/^\/reel\/[A-Za-z0-9_-]+\/?$/i.test(href)) return true;
+      if (new RegExp(`^/${profileUser}/p/`, "i").test(href)) return true;
+      if (new RegExp(`^/${profileUser}/reel/`, "i").test(href)) return true;
+      return false;
+    }
+
+    function isExcludedPostLink(a: Element): boolean {
+      if (a.closest("header")) return true;
+      if (a.closest("nav")) return true;
+      if (a.closest("aside")) return true;
+      if (a.closest("footer")) return true;
+      if (a.closest('[role="dialog"]')) return true;
+      const aria = (a.getAttribute("aria-label") ?? "").toLowerCase();
+      if (/sponsored|publicidad|patrocinad|advertiser/.test(aria)) return true;
+      return false;
+    }
+
+    const gridRoot =
+      document.querySelector('[role="tabpanel"]') ??
+      document.querySelector("main");
+
     const media: DomProfileExtract["media"] = [];
     const seen = new Set<string>();
+    const maxPosts = posts > 0 && posts < 120 ? posts : 60;
 
-    const postLinks = document.querySelectorAll(
-      'a[href*="/p/"], a[href*="/reel/"]',
-    );
+    const postLinks = gridRoot
+      ? gridRoot.querySelectorAll('a[href*="/p/"], a[href*="/reel/"]')
+      : [];
+
     for (const a of postLinks) {
+      if (isExcludedPostLink(a)) continue;
+
       const href = a.getAttribute("href") ?? "";
+      if (!isProfileOwnerPostHref(href)) continue;
+
       const match = href.match(/\/(p|reel)\/([A-Za-z0-9_-]+)/);
       if (!match) continue;
       const shortcode = match[2]!;
@@ -146,9 +226,16 @@ export async function extractProfileFromDom(
       seen.add(shortcode);
 
       const img = a.querySelector("img[src]") ?? a.querySelector("img");
-      const thumbnailUrl = img?.getAttribute("src") ?? null;
+      const thumbnailUrl =
+        img?.getAttribute("src") ??
+        img?.getAttribute("srcset")?.split(",")[0]?.trim().split(/\s+/)[0] ??
+        null;
       const isReel = match[1] === "reel";
       const isPinned = isPinIconPresent(a);
+
+      const ariaLabel = a.getAttribute("aria-label") ?? "";
+      const fromAria = engagementFromAriaLabel(ariaLabel);
+      const fromOverlay = engagementFromOverlay(a);
 
       media.push({
         instagramMediaPk: shortcode,
@@ -157,12 +244,12 @@ export async function extractProfileFromDom(
         mediaType: isReel ? "REEL" : "IMAGE",
         thumbnailUrl,
         permalink: `${origin}/${match[1]}/${shortcode}/`,
-        likeCount: null,
-        commentCount: null,
+        likeCount: fromAria.likes ?? fromOverlay.likes,
+        commentCount: fromAria.comments ?? fromOverlay.comments,
         takenAt: null,
         isPinned,
       });
-      if (media.length >= 30) break;
+      if (media.length >= maxPosts) break;
     }
 
     return {
@@ -175,9 +262,10 @@ export async function extractProfileFromDom(
       mediaCount: posts || media.length,
       media,
     };
-  },
-  username).then((dom) => ({
+  }, username);
+
+  return {
     ...dom,
     imageURL: imageURL ?? dom.imageURL,
-  }));
+  };
 }

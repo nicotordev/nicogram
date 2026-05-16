@@ -72,11 +72,13 @@ type MediaNode = {
   };
   caption?: { text?: string } | string;
   edge_liked_by?: { count?: number };
+  edge_media_preview_like?: { count?: number };
   like_count?: number;
   edge_media_to_comment?: { count?: number };
   comment_count?: number;
   is_pinned?: boolean;
   pinned_for_users?: unknown[];
+  owner?: { username?: string; id?: string };
 };
 
 function mapMediaType(node: MediaNode): InstagramMediaType {
@@ -111,10 +113,16 @@ function mediaCaption(node: MediaNode): string | null {
   return null;
 }
 
+function mediaOwnedByProfile(node: MediaNode, username: string): boolean {
+  const ownerUser = node.owner?.username?.trim();
+  if (!ownerUser) return true;
+  return ownerUser.toLowerCase() === username.toLowerCase();
+}
+
 function parseMediaNode(node: MediaNode): InstagramMediaSyncItem | null {
   const pk = node.id?.trim();
   const shortcode = (node.shortcode ?? node.code)?.trim() || null;
-  if (!pk && !shortcode) return null;
+  if (!shortcode) return null;
 
   const takenAtRaw = node.taken_at_timestamp ?? node.taken_at;
 
@@ -125,7 +133,11 @@ function parseMediaNode(node: MediaNode): InstagramMediaSyncItem | null {
     mediaType: mapMediaType(node),
     thumbnailUrl: mediaThumbnail(node),
     permalink: shortcode ? `${INSTAGRAM_ORIGIN}/p/${shortcode}/` : null,
-    likeCount: node.edge_liked_by?.count ?? node.like_count ?? null,
+    likeCount:
+      node.edge_liked_by?.count ??
+      node.edge_media_preview_like?.count ??
+      node.like_count ??
+      null,
     commentCount:
       node.edge_media_to_comment?.count ?? node.comment_count ?? null,
     takenAt: takenAtRaw ? new Date(takenAtRaw * 1000) : null,
@@ -264,6 +276,126 @@ export function parseProfileFromApiJson(body: unknown): InstagramProfileSync {
   return mapUserToProfile(user);
 }
 
+function isMediaNode(node: MediaNode): boolean {
+  const shortcode = (node.shortcode ?? node.code)?.trim();
+  if (shortcode) return true;
+  const typename = node.__typename ?? "";
+  if (/media|sidecar|video|reel|carousel/i.test(typename)) return true;
+  return Boolean(
+    node.display_url ||
+    node.thumbnail_src ||
+    node.image_versions2 ||
+    node.edge_liked_by ||
+    node.edge_media_preview_like ||
+    node.like_count != null ||
+    node.edge_media_to_comment ||
+    node.comment_count != null,
+  );
+}
+
+function mediaNodeKey(node: MediaNode): string | null {
+  if (!isMediaNode(node)) return null;
+  const pk = node.id?.trim();
+  const shortcode = (node.shortcode ?? node.code)?.trim();
+  return shortcode || pk || null;
+}
+
+export function mediaThumbnailNearShortcodeInHtml(
+  html: string,
+  shortcode: string,
+): string | null {
+  const idx = html.indexOf(`"shortcode":"${shortcode}"`);
+  if (idx === -1) return null;
+  const chunk = html.slice(idx, idx + 5000);
+  const raw = firstMatch(chunk, [
+    /"display_url":"((?:\\.|[^"\\])*)"/,
+    /"thumbnail_src":"((?:\\.|[^"\\])*)"/,
+    /"url":"((?:\\.|[^"\\])*cdninstagram(?:\\.|[^"\\])*)"/,
+  ]);
+  return raw
+    ? normalizeInstagramImageUrl(unescapeInstagramJsonString(raw))
+    : null;
+}
+
+/** Recorre JSON de respuestas GraphQL y extrae nodos de publicaciones del perfil. */
+export function extractMediaFromApiJson(
+  body: unknown,
+  username?: string,
+  depth = 0,
+  seen = new Set<string>(),
+): InstagramMediaSyncItem[] {
+  if (!body || typeof body !== "object" || depth > 22) return [];
+  const items: InstagramMediaSyncItem[] = [];
+
+  if (Array.isArray(body)) {
+    for (const entry of body) {
+      items.push(...extractMediaFromApiJson(entry, username, depth + 1, seen));
+    }
+    return items;
+  }
+
+  const record = body as Record<string, unknown>;
+
+  const asNode = (record.node ?? record) as MediaNode;
+  const key = mediaNodeKey(asNode);
+  if (
+    key &&
+    !seen.has(key) &&
+    (!username || mediaOwnedByProfile(asNode, username))
+  ) {
+    const parsed = parseMediaNode(asNode);
+    if (parsed) {
+      seen.add(key);
+      items.push(parsed);
+    }
+  }
+
+  for (const value of Object.values(record)) {
+    items.push(...extractMediaFromApiJson(value, username, depth + 1, seen));
+  }
+  return items;
+}
+
+/** Perfil parcial desde API (usuario completo o solo lista de media). */
+export function tryParseProfileFromApiJson(
+  body: unknown,
+  username?: string,
+): Partial<InstagramProfileSync> | null {
+  try {
+    return parseProfileFromApiJson(body);
+  } catch {
+    const media = username ? extractMediaFromApiJson(body, username) : [];
+    if (media.length === 0) return null;
+    return { media: sortSyncMedia(media) };
+  }
+}
+
+export function mediaEngagementNearShortcodeInHtml(
+  html: string,
+  shortcode: string,
+): { likeCount: number | null; commentCount: number | null } {
+  const idx = html.indexOf(`"shortcode":"${shortcode}"`);
+  if (idx === -1) {
+    return { likeCount: null, commentCount: null };
+  }
+  const chunk = html.slice(Math.max(0, idx - 400), idx + 2800);
+
+  const likeRaw = firstMatch(chunk, [
+    /"edge_liked_by":\s*\{\s*"count":\s*(\d+)/,
+    /"edge_media_preview_like":\s*\{\s*"count":\s*(\d+)/,
+    /"like_count":\s*(\d+)/,
+  ]);
+  const commentRaw = firstMatch(chunk, [
+    /"edge_media_to_comment":\s*\{\s*"count":\s*(\d+)/,
+    /"comment_count":\s*(\d+)/,
+  ]);
+
+  return {
+    likeCount: likeRaw ? Number(likeRaw) : null,
+    commentCount: commentRaw ? Number(commentRaw) : null,
+  };
+}
+
 function unescapeInstagramJsonString(s: string): string {
   return s
     .replace(/\\u([\dA-Fa-f]{4})/g, (_, h) =>
@@ -331,40 +463,61 @@ function parseTimelineFromHtml(html: string): InstagramMediaSyncItem[] {
   return parseMediaShortcodesFromHtml(html);
 }
 
-/** Fallback: enlaces /p/ y /reel/ en el HTML embebido. */
+/** Fallback: shortcodes del timeline embebido (sin mezclar display_url ajenos). */
 function parseMediaShortcodesFromHtml(html: string): InstagramMediaSyncItem[] {
+  const timelineAnchors = [
+    html.indexOf('"edge_owner_to_timeline_media":'),
+    html.indexOf('"xdt_api__v1__feed__user_timeline_graphql_connection":'),
+  ].filter((i) => i >= 0);
+  if (timelineAnchors.length === 0) return [];
+  const slice = html.slice(Math.min(...timelineAnchors));
+
   const seen = new Set<string>();
   const items: InstagramMediaSyncItem[] = [];
   const linkRe = /"shortcode":"([A-Za-z0-9_-]+)"/g;
-  const thumbRe = /"display_url":"((?:\\.|[^"\\])*)"/g;
-  const thumbs: string[] = [];
-  let tm: RegExpExecArray | null;
-  while ((tm = thumbRe.exec(html)) !== null) {
-    thumbs.push(unescapeInstagramJsonString(tm[1]!));
-  }
 
-  let i = 0;
   let lm: RegExpExecArray | null;
-  while ((lm = linkRe.exec(html)) !== null) {
+  while ((lm = linkRe.exec(slice)) !== null) {
     const shortcode = lm[1]!;
     if (seen.has(shortcode)) continue;
     seen.add(shortcode);
+
+    const engagement = mediaEngagementNearShortcodeInHtml(slice, shortcode);
     items.push({
       instagramMediaPk: shortcode,
       shortcode,
-      caption: null,
+      caption: mediaCaptionNearShortcodeInHtml(slice, shortcode),
       mediaType: "IMAGE",
-      thumbnailUrl: thumbs[i] ?? null,
+      thumbnailUrl: mediaThumbnailNearShortcodeInHtml(slice, shortcode),
       permalink: `${INSTAGRAM_ORIGIN}/p/${shortcode}/`,
-      likeCount: null,
-      commentCount: null,
+      likeCount: engagement.likeCount,
+      commentCount: engagement.commentCount,
       takenAt: null,
-      isPinned: isShortcodePinnedInHtml(html, shortcode),
+      isPinned: isShortcodePinnedInHtml(slice, shortcode),
     });
-    i++;
-    if (items.length >= 24) break;
+    if (items.length >= 60) break;
   }
   return items;
+}
+
+function mediaCaptionNearShortcodeInHtml(
+  html: string,
+  shortcode: string,
+): string | null {
+  const idx = html.indexOf(`"shortcode":"${shortcode}"`);
+  if (idx === -1) return null;
+  const chunk = html.slice(idx, idx + 6000);
+  const edgeCaption = chunk.match(
+    /"edge_media_to_caption":\s*\{\s*"edges":\s*\[\s*\{\s*"node":\s*\{\s*"text":"((?:\\.|[^"\\])*)"/,
+  );
+  if (edgeCaption?.[1]) {
+    return unescapeInstagramJsonString(edgeCaption[1]).trim() || null;
+  }
+  const direct = chunk.match(/"caption":\s*\{\s*"text":"((?:\\.|[^"\\])*)"/);
+  if (direct?.[1]) {
+    return unescapeInstagramJsonString(direct[1]).trim() || null;
+  }
+  return null;
 }
 
 export function parseProfileFromHtml(
@@ -437,6 +590,40 @@ export function mergeProfileSync(
 
   const mediaByKey = new Map<string, InstagramMediaSyncItem>();
 
+  function mediaKey(item: InstagramMediaSyncItem): string {
+    return (item.shortcode?.trim() || item.instagramMediaPk).toLowerCase();
+  }
+
+  function pickThumbnail(
+    prev: string | null,
+    next: string | null,
+  ): string | null {
+    if (!prev) return next;
+    if (!next) return prev;
+    const prevCached = prev.startsWith("/api/instagram-image");
+    const nextCached = next.startsWith("/api/instagram-image");
+    const prevCdn = /cdninstagram|fbcdn\.net/i.test(prev);
+    const nextCdn = /cdninstagram|fbcdn\.net/i.test(next);
+    if (prevCdn && !nextCdn && nextCached) return prev;
+    if (nextCdn && !prevCdn && prevCached) return next;
+    return next.length >= prev.length ? next : prev;
+  }
+
+  function pickCaption(
+    prev: string | null,
+    next: string | null,
+  ): string | null {
+    if (!prev) return next;
+    if (!next) return prev;
+    if (looksLikeForeignAdCaption(next) && !looksLikeForeignAdCaption(prev)) {
+      return prev;
+    }
+    if (looksLikeForeignAdCaption(prev) && !looksLikeForeignAdCaption(next)) {
+      return next;
+    }
+    return prev;
+  }
+
   for (const src of sources) {
     if (!src) continue;
     if (src.instagramPk && src.instagramPk !== "0") {
@@ -463,17 +650,22 @@ export function mergeProfileSync(
     if (src.isPrivate) base.isPrivate = src.isPrivate;
     if (src.isVerified) base.isVerified = src.isVerified;
     for (const item of src.media ?? []) {
-      const key = item.shortcode ?? item.instagramMediaPk;
+      if (!item.shortcode?.trim()) continue;
+      const key = mediaKey(item);
       const prev = mediaByKey.get(key);
       if (prev) {
         mediaByKey.set(key, {
           ...prev,
           ...item,
+          instagramMediaPk: /^\d+$/.test(prev.instagramMediaPk)
+            ? prev.instagramMediaPk
+            : item.instagramMediaPk,
           isPinned: prev.isPinned || item.isPinned,
-          thumbnailUrl: item.thumbnailUrl ?? prev.thumbnailUrl,
-          caption: item.caption ?? prev.caption,
-          likeCount: item.likeCount ?? prev.likeCount,
-          commentCount: item.commentCount ?? prev.commentCount,
+          thumbnailUrl: pickThumbnail(prev.thumbnailUrl, item.thumbnailUrl),
+          caption: pickCaption(prev.caption, item.caption),
+          likeCount: item.likeCount != null ? item.likeCount : prev.likeCount,
+          commentCount:
+            item.commentCount != null ? item.commentCount : prev.commentCount,
           takenAt: item.takenAt ?? prev.takenAt,
         });
       } else {
@@ -515,6 +707,12 @@ export function domExtractToProfile(
     mediaCount: dom.mediaCount || dom.media.length,
     media: dom.media,
   };
+}
+
+function looksLikeForeignAdCaption(caption: string): boolean {
+  return /\b(patrocinad|sponsored|tarjeta de crédito|cuenta corriente|obtén tu|obten tu|publicidad)\b/i.test(
+    caption,
+  );
 }
 
 export function parseStatFromHeaderText(headerText: string): {

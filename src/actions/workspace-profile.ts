@@ -90,7 +90,46 @@ export async function syncWorkspaceProfileAction(
       },
     });
 
+    const syncedShortcodes = [
+      ...new Set(
+        profile.media
+          .map((m) => m.shortcode?.trim())
+          .filter((s): s is string => Boolean(s)),
+      ),
+    ];
+
+    const mediaData = (item: (typeof profile.media)[number]) => ({
+      shortcode: item.shortcode,
+      caption: item.caption,
+      mediaType: item.mediaType,
+      thumbnailUrl: item.thumbnailUrl,
+      permalink: item.permalink,
+      ...(item.likeCount != null ? { likeCount: item.likeCount } : {}),
+      ...(item.commentCount != null ? { commentCount: item.commentCount } : {}),
+      takenAt: item.takenAt,
+      isPinned: item.isPinned,
+      isArchived: false as const,
+    });
+
     for (const item of profile.media) {
+      const existing = item.shortcode
+        ? await tx.instagramMedia.findFirst({
+            where: { instagramAccountId: id, shortcode: item.shortcode },
+            select: { id: true },
+          })
+        : null;
+
+      if (existing) {
+        await tx.instagramMedia.update({
+          where: { id: existing.id },
+          data: {
+            ...mediaData(item),
+            instagramMediaPk: item.instagramMediaPk,
+          },
+        });
+        continue;
+      }
+
       await tx.instagramMedia.upsert({
         where: {
           instagramAccountId_instagramMediaPk: {
@@ -102,17 +141,19 @@ export async function syncWorkspaceProfileAction(
           instagramAccountId: id,
           ...item,
         },
-        update: {
-          shortcode: item.shortcode,
-          caption: item.caption,
-          mediaType: item.mediaType,
-          thumbnailUrl: item.thumbnailUrl,
-          permalink: item.permalink,
-          likeCount: item.likeCount,
-          commentCount: item.commentCount,
-          takenAt: item.takenAt,
-          isPinned: item.isPinned,
-          isArchived: false,
+        update: mediaData(item),
+      });
+    }
+
+    if (
+      syncedShortcodes.length >= 3 &&
+      syncedShortcodes.length >=
+        Math.floor((profile.mediaCount || syncedShortcodes.length) * 0.6)
+    ) {
+      await tx.instagramMedia.deleteMany({
+        where: {
+          instagramAccountId: id,
+          shortcode: { notIn: syncedShortcodes },
         },
       });
     }

@@ -18,8 +18,8 @@ import {
   domExtractToProfile,
   mergeProfileSync,
   normalizeInstagramImageUrl,
-  parseProfileFromApiJson,
   parseProfileFromHtml,
+  tryParseProfileFromApiJson,
   type InstagramProfileSync,
 } from "@/lib/instagram-profile";
 import { mkdir } from "node:fs/promises";
@@ -29,22 +29,20 @@ import type { Page, Response } from "playwright";
 const INSTAGRAM_ORIGIN = "https://www.instagram.com";
 
 const PROFILE_API =
-  /web_profile_info|\/api\/v1\/users\/[^/]+\/info\/|graphql\/query/;
+  /web_profile_info|\/api\/v1\/users\/[^/]+\/info\/|user_timeline|profilegrid|ProfileTimeline|edge_owner_to_timeline/i;
 
 function isProfileApiResponse(res: Response): boolean {
   if (res.status() !== 200) return false;
-  const url = res.url();
-  if (!PROFILE_API.test(url)) return false;
-  if (url.includes("graphql") && !url.includes("query")) return false;
-  return true;
+  return PROFILE_API.test(res.url());
 }
 
 async function tryParseProfileResponse(
   res: Response,
+  username: string,
 ): Promise<Partial<InstagramProfileSync> | null> {
   try {
     const body: unknown = await res.json();
-    return parseProfileFromApiJson(body);
+    return tryParseProfileFromApiJson(body, username);
   } catch {
     return null;
   }
@@ -98,14 +96,14 @@ export async function fetchInstagramProfileViaBrowser(
     const apiSnapshots: Partial<InstagramProfileSync>[] = [];
     const onApiResponse = async (res: Response) => {
       if (!isProfileApiResponse(res)) return;
-      const parsed = await tryParseProfileResponse(res);
+      const parsed = await tryParseProfileResponse(res, options.username);
       if (parsed) apiSnapshots.push(parsed);
     };
     page.on("response", onApiResponse);
 
     const firstApi = page
       .waitForResponse(isProfileApiResponse, { timeout: 45_000 })
-      .then((res) => tryParseProfileResponse(res))
+      .then((res) => tryParseProfileResponse(res, options.username))
       .catch(() => null);
 
     steps.log("navigate", profileUrl);
@@ -146,23 +144,20 @@ export async function fetchInstagramProfileViaBrowser(
       sources.push({ imageURL: avatarUrl });
     }
 
-    const domPartial = domExtractToProfile(
-      await extractProfileFromDom(page, options.username),
-    );
-    if (domPartial.media?.length || domPartial.followersCount) {
-      steps.log("sync", "Perfil desde DOM visible");
-    }
-    sources.push(domPartial);
-
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await humanPause(2000, 3000);
 
     sources.push(await readProfileFromPageHtml(page));
-    sources.push(
-      domExtractToProfile(await extractProfileFromDom(page, options.username)),
-    );
-
     sources.push(...apiSnapshots);
+
+    const domPartial = domExtractToProfile(
+      await extractProfileFromDom(page, options.username),
+    );
+    if (domPartial.media?.length || domPartial.followersCount) {
+      steps.log("sync", "Perfil desde DOM visible (grid)");
+    }
+    // DOM al final: miniaturas del grid del perfil tienen prioridad sobre JSON mezclado.
+    sources.push(domPartial);
 
     let profile = mergeProfileSync(...sources);
 
