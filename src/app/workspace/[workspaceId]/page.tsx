@@ -1,5 +1,13 @@
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { ProfileHeader } from "@/components/workspace/profile-header";
 import { ProfileMediaGrid } from "@/components/workspace/profile-media-grid";
+import { WorkspacePage } from "@/components/workspace/workspace-page";
 import { getWorkspaceProfile } from "@/lib/workspace-profile";
 import { LayoutGridIcon } from "lucide-react";
 import { notFound } from "next/navigation";
@@ -21,7 +29,7 @@ export default async function WorkspaceProfilePage({ params }: Props) {
   const showInactiveBanner = profile.status !== "ACTIVE";
 
   return (
-    <div className="flex flex-1 flex-col">
+    <>
       {showInactiveBanner ? (
         <div className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-center text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
           Esta cuenta no está activa ({profile.status}). Completa el login en la
@@ -29,18 +37,28 @@ export default async function WorkspaceProfilePage({ params }: Props) {
         </div>
       ) : null}
 
-      <ProfileHeader profile={profile} />
+      <WorkspacePage>
+        <Card className="gap-0 py-0">
+          <CardContent className="pt-6">
+            <ProfileHeader profile={profile} embedded />
+          </CardContent>
+        </Card>
 
-      <section className="mx-auto w-full max-w-4xl flex-1 px-4 py-6">
-        <div className="mb-4 flex items-center justify-center gap-2 border-b border-zinc-200 pb-3 dark:border-zinc-800">
-          <LayoutGridIcon className="size-4 text-zinc-900 dark:text-zinc-50" />
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-900 dark:text-zinc-50">
-            Publicaciones
-          </h2>
-        </div>
-
-        <ProfileMediaGrid workspaceId={profile.id} media={profile.media} />
-      </section>
-    </div>
+        <Card>
+          <CardHeader className="border-b border-border/60 pb-4">
+            <div className="flex items-center gap-2">
+              <LayoutGridIcon className="size-4 text-muted-foreground" />
+              <CardTitle>Publicaciones</CardTitle>
+            </div>
+            <CardDescription>
+              Grid sincronizado desde el perfil de Instagram
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-6">
+            <ProfileMediaGrid workspaceId={profile.id} media={profile.media} />
+          </CardContent>
+        </Card>
+      </WorkspacePage>
+    </>
   );
 }

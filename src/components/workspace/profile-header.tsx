@@ -8,6 +8,7 @@ import Link from "next/link";
 
 type Props = {
   profile: WorkspaceProfile;
+  embedded?: boolean;
 };
 
 function formatSyncedAt(d: Date | null) {
@@ -15,7 +16,7 @@ function formatSyncedAt(d: Date | null) {
   return d.toLocaleString("es", { dateStyle: "medium", timeStyle: "short" });
 }
 
-export function ProfileHeader({ profile }: Props) {
+export function ProfileHeader({ profile, embedded = false }: Props) {
   const displayName = profile.displayName?.trim() || profile.username;
   const canSync = profile.status === "ACTIVE";
   const syncDisabledReason =
@@ -29,8 +30,20 @@ export function ProfileHeader({ profile }: Props) {
       : null) ?? (profile.media.length > 0 ? profile.media.length : null);
 
   return (
-    <header className="border-b border-zinc-200 bg-white px-4 py-8 dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 sm:flex-row sm:items-start sm:gap-10">
+    <div
+      className={
+        embedded
+          ? undefined
+          : "border-b border-zinc-200 bg-white px-4 py-8 dark:border-zinc-800 dark:bg-zinc-900"
+      }
+    >
+      <div
+        className={
+          embedded
+            ? "flex w-full flex-col gap-6 sm:flex-row sm:items-start sm:gap-10"
+            : "mx-auto flex w-full max-w-4xl flex-col gap-6 sm:flex-row sm:items-start sm:gap-10"
+        }
+      >
         <div className="flex justify-center sm:justify-start">
           <AccountAvatar
             imageURL={profile.imageURL}
@@ -113,12 +126,6 @@ export function ProfileHeader({ profile }: Props) {
               disabled={!canSync}
               disabledReason={syncDisabledReason}
             />
-            <Link
-              href={`/workspace/${profile.id}/settings`}
-              className="rounded-full border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-600 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            >
-              Ajustes
-            </Link>
             <a
               href={`https://www.instagram.com/${profile.username}/`}
               target="_blank"
@@ -141,6 +148,6 @@ export function ProfileHeader({ profile }: Props) {
           )}
         </div>
       </div>
-    </header>
+    </div>
   );
 }

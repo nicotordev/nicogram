@@ -26,7 +26,7 @@ const TAB_ORDER: RelationListTab[] = [
 
 export function RelationsTabs({ workspaceId, activeTab, counts }: Props) {
   return (
-    <nav className="flex flex-wrap gap-2 border-b border-zinc-200 pb-3 dark:border-zinc-800">
+    <nav className="flex flex-wrap gap-2 border-b border-border pb-3">
       {TAB_ORDER.map((tab) => {
         const active = tab === activeTab;
         const meta = RELATION_TAB_LABELS[tab];
@@ -36,7 +36,7 @@ export function RelationsTabs({ workspaceId, activeTab, counts }: Props) {
             href={buildRelationsListHref(workspaceId, { tab })}
             data-active={active}
             title={meta.description}
-            className="rounded-full border border-transparent px-3 py-1.5 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-100 data-[active=true]:border-zinc-300 data-[active=true]:bg-zinc-900 data-[active=true]:text-white dark:text-zinc-400 dark:hover:bg-zinc-800 dark:data-[active=true]:border-zinc-600 dark:data-[active=true]:bg-zinc-100 dark:data-[active=true]:text-zinc-900"
+            className="rounded-xl border border-transparent px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground data-[active=true]:border-border data-[active=true]:bg-primary data-[active=true]:text-primary-foreground"
           >
             {meta.label}
             <span className="ml-1.5 tabular-nums opacity-80">
