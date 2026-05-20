@@ -55,7 +55,12 @@ export function RelationsList({ workspaceId, tab, list }: Props) {
       ) : (
         <ul className="space-y-2">
           {list.users.map((user) => (
-            <RelationUserRow key={user.id} user={user} />
+            <RelationUserRow
+              key={user.id}
+              user={user}
+              workspaceId={workspaceId}
+              canWhitelist={tab === "followers" || tab === "fans"}
+            />
           ))}
         </ul>
       )}

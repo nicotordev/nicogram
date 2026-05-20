@@ -14,6 +14,7 @@ export type WorkspaceRelationUser = {
   imageURL: string | null;
   isVerified: boolean;
   isPrivate: boolean;
+  whitelisted: boolean;
 };
 
 export type WorkspaceRelationsSummary = {
@@ -50,6 +51,7 @@ type RelationRow = {
   imageURL: string | null;
   isVerified: number | boolean;
   isPrivate: number | boolean;
+  whitelisted: number | boolean;
 };
 
 function mapRow(row: RelationRow): WorkspaceRelationUser {
@@ -61,6 +63,7 @@ function mapRow(row: RelationRow): WorkspaceRelationUser {
     imageURL: row.imageURL,
     isVerified: Boolean(row.isVerified),
     isPrivate: Boolean(row.isPrivate),
+    whitelisted: Boolean(row.whitelisted),
   };
 }
 
@@ -163,7 +166,7 @@ async function listFansPage(
   if (q) {
     const pattern = likePattern(q);
     return prisma.$queryRaw<RelationRow[]>`
-      SELECT f.id, f.instagramPk, f.username, f.fullName, f.imageURL, f.isVerified, f.isPrivate
+      SELECT f.id, f.instagramPk, f.username, f.fullName, f.imageURL, f.isVerified, f.isPrivate, f.whitelisted
       FROM InstagramRelation f
       LEFT JOIN InstagramRelation g
         ON g.instagramAccountId = f.instagramAccountId
@@ -179,7 +182,7 @@ async function listFansPage(
   }
 
   return prisma.$queryRaw<RelationRow[]>`
-    SELECT f.id, f.instagramPk, f.username, f.fullName, f.imageURL, f.isVerified, f.isPrivate
+    SELECT f.id, f.instagramPk, f.username, f.fullName, f.imageURL, f.isVerified, f.isPrivate, f.whitelisted
     FROM InstagramRelation f
     LEFT JOIN InstagramRelation g
       ON g.instagramAccountId = f.instagramAccountId

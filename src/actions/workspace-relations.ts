@@ -18,11 +18,67 @@ export type SyncWorkspaceRelationsResult =
 /** SQLite limita ~999 variables por query; ~8 campos por fila → lotes pequeños. */
 const PERSIST_BATCH_SIZE = 80;
 
+async function persistFollowerList(
+  accountId: string,
+  users: InstagramRelationUser[],
+): Promise<void> {
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.instagramRelation.deleteMany({
+        where: {
+          instagramAccountId: accountId,
+          kind: "FOLLOWER",
+          whitelisted: false,
+        },
+      });
+
+      for (let i = 0; i < users.length; i += PERSIST_BATCH_SIZE) {
+        const chunk = users.slice(i, i + PERSIST_BATCH_SIZE);
+        for (const user of chunk) {
+          await tx.instagramRelation.upsert({
+            where: {
+              instagramAccountId_kind_username: {
+                instagramAccountId: accountId,
+                kind: "FOLLOWER",
+                username: user.username,
+              },
+            },
+            create: {
+              instagramAccountId: accountId,
+              kind: "FOLLOWER",
+              instagramPk: user.instagramPk,
+              username: user.username,
+              fullName: user.fullName,
+              imageURL: user.imageURL,
+              isVerified: user.isVerified,
+              isPrivate: user.isPrivate,
+              whitelisted: false,
+            },
+            update: {
+              instagramPk: user.instagramPk,
+              fullName: user.fullName,
+              imageURL: user.imageURL,
+              isVerified: user.isVerified,
+              isPrivate: user.isPrivate,
+            },
+          });
+        }
+      }
+    },
+    { timeout: 120_000 },
+  );
+}
+
 async function persistRelationList(
   accountId: string,
   kind: InstagramRelationKind,
   users: InstagramRelationUser[],
 ): Promise<void> {
+  if (kind === "FOLLOWER") {
+    await persistFollowerList(accountId, users);
+    return;
+  }
+
   await prisma.$transaction(
     async (tx) => {
       await tx.instagramRelation.deleteMany({
@@ -147,4 +203,44 @@ export async function syncWorkspaceRelationsAction(
     followers: result.followers.length,
     following: result.following.length,
   };
+}
+
+export type SetRelationWhitelistedResult =
+  | { ok: true; whitelisted: boolean }
+  | { ok: false; error: string };
+
+export async function setRelationWhitelistedAction(
+  workspaceId: string,
+  relationId: string,
+  whitelisted: boolean,
+): Promise<SetRelationWhitelistedResult> {
+  const id = workspaceId.trim();
+  if (!id) {
+    return { ok: false, error: "Workspace inválido." };
+  }
+
+  const relation = await prisma.instagramRelation.findFirst({
+    where: {
+      id: relationId,
+      instagramAccountId: id,
+      kind: "FOLLOWER",
+    },
+    select: { id: true },
+  });
+
+  if (!relation) {
+    return {
+      ok: false,
+      error: "Solo puedes proteger seguidores de esta cuenta.",
+    };
+  }
+
+  await prisma.instagramRelation.update({
+    where: { id: relationId },
+    data: { whitelisted },
+  });
+
+  revalidatePath(`/workspace/${id}/relations`);
+
+  return { ok: true, whitelisted };
 }

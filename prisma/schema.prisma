@@ -203,6 +203,7 @@ model InstagramRelation {
   imageURL           String?
   isVerified         Boolean               @default(false)
   isPrivate          Boolean               @default(false)
+  whitelisted        Boolean               @default(false)
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt
 
