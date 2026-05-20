@@ -11,25 +11,14 @@ import {
 import { createLoginStepHandlerWithPage } from "@/lib/automation/login-steps";
 import {
   filterOwnUsername,
-  parseRelationsPageFromApiJson,
   type InstagramRelationUser,
 } from "@/lib/instagram-relations";
 import path from "node:path";
-import type { Page, Response } from "playwright";
+import type { Page } from "playwright";
 
 const INSTAGRAM_ORIGIN = "https://www.instagram.com";
-const IG_WEB_APP_ID = "936619743392459";
-
-const RELATIONS_API =
-  /friendships\/\d+\/(followers|following)|edge_follow|edge_followed_by|follow_list|xdt_api__.*follow/i;
 
 type RelationListKind = "followers" | "following";
-
-type PaginationState = {
-  nextMaxId: string | null;
-  rankToken: string | null;
-  hasMore: boolean;
-};
 
 export type FetchInstagramRelationsResult = {
   followers: InstagramRelationUser[];
@@ -46,27 +35,6 @@ export type FetchInstagramRelationsViaBrowserOptions = {
   headless?: boolean;
   maxPerList?: number;
 };
-
-function isRelationsApiResponse(
-  res: Response,
-  kind: RelationListKind,
-): boolean {
-  if (res.status() !== 200) return false;
-  const url = res.url();
-  if (!RELATIONS_API.test(url)) return false;
-  if (kind === "followers") {
-    return /followers|followed_by|follower/i.test(url);
-  }
-  return (
-    /\/following\//i.test(url) ||
-    (/\/following/i.test(url) && !/followers/i.test(url))
-  );
-}
-
-function userIdFromFriendshipsUrl(url: string): string | null {
-  const m = url.match(/friendships\/(\d+)\/(followers|following)/i);
-  return m?.[1] ?? null;
-}
 
 function mergeIntoMap(
   map: Map<string, InstagramRelationUser>,
@@ -248,164 +216,6 @@ async function openRelationsDialog(
   return false;
 }
 
-async function fetchFriendshipsPage(
-  page: Page,
-  userId: string,
-  kind: RelationListKind,
-  pagination: PaginationState,
-): Promise<RelationsApiPageResult> {
-  const endpoint = kind === "followers" ? "followers" : "following";
-  const params = new URLSearchParams({ count: "200" });
-  if (pagination.nextMaxId) params.set("max_id", pagination.nextMaxId);
-  if (pagination.rankToken) params.set("rank_token", pagination.rankToken);
-
-  const url = `${INSTAGRAM_ORIGIN}/api/v1/friendships/${userId}/${endpoint}/?${params.toString()}`;
-
-  let response;
-  try {
-    response = await page.request.get(url, {
-      headers: {
-        Accept: "*/*",
-        "X-IG-App-ID": IG_WEB_APP_ID,
-        "X-Requested-With": "XMLHttpRequest",
-        Referer: `${INSTAGRAM_ORIGIN}/`,
-      },
-    });
-  } catch {
-    return { page: parseRelationsPageFromApiJson(null), ok: false };
-  }
-
-  if (!response.ok()) {
-    return { page: parseRelationsPageFromApiJson(null), ok: false };
-  }
-
-  try {
-    const body: unknown = await response.json();
-    return { page: parseRelationsPageFromApiJson(body), ok: true };
-  } catch {
-    return { page: parseRelationsPageFromApiJson(null), ok: false };
-  }
-}
-
-type RelationsApiPageResult = {
-  page: ReturnType<typeof parseRelationsPageFromApiJson>;
-  ok: boolean;
-};
-
-async function paginateViaApi(
-  page: Page,
-  userId: string,
-  kind: RelationListKind,
-  collected: Map<string, InstagramRelationUser>,
-  pagination: PaginationState,
-  targetCount: number | null | undefined,
-  steps: ReturnType<typeof createLoginStepHandlerWithPage>,
-): Promise<void> {
-  let state = { ...pagination };
-  let failures = 0;
-  let roundsWithoutGrowth = 0;
-
-  for (let round = 0; round < 600; round++) {
-    if (targetReached(collected.size, targetCount)) break;
-
-    if (!state.nextMaxId && !state.hasMore) {
-      if (!targetCount || collected.size >= targetCount * 0.95) break;
-      if (roundsWithoutGrowth >= 3) break;
-    }
-
-    const { page: apiPage, ok } = await fetchFriendshipsPage(
-      page,
-      userId,
-      kind,
-      state,
-    );
-
-    if (!ok) {
-      failures++;
-      if (failures >= 8) break;
-      await humanPause(3000, 6000);
-      continue;
-    }
-    failures = 0;
-
-    const before = collected.size;
-    mergeIntoMap(collected, apiPage.users);
-    state = {
-      nextMaxId: apiPage.nextMaxId,
-      rankToken: apiPage.rankToken ?? state.rankToken,
-      hasMore: apiPage.hasMore,
-    };
-
-    if (collected.size > before) {
-      roundsWithoutGrowth = 0;
-    } else {
-      roundsWithoutGrowth++;
-    }
-
-    if (!apiPage.nextMaxId && !apiPage.hasMore && apiPage.users.length === 0) {
-      if (roundsWithoutGrowth >= 2) break;
-    }
-
-    if (round % 10 === 0) {
-      steps.log(
-        "relations",
-        `API ${kind} página ${round + 1}: ${collected.size} acumulados`,
-      );
-    }
-
-    await humanPause(450, 900);
-  }
-}
-
-async function scrollRelationsDialog(
-  page: Page,
-  collected: Map<string, InstagramRelationUser>,
-  targetCount: number | null | undefined,
-  steps: { log: (a: string, b?: string) => void },
-): Promise<void> {
-  const dialog = relationsDialog(page);
-  const hasDialog = await dialog.isVisible().catch(() => false);
-  if (!hasDialog) {
-    steps.log("relations", "Modal no visible; omitiendo scroll");
-    return;
-  }
-
-  let stagnant = 0;
-  let previousApiCount = collected.size;
-
-  for (let round = 0; round < 120; round++) {
-    if (targetReached(collected.size, targetCount)) {
-      steps.log(
-        "relations",
-        `Objetivo por scroll: ${collected.size}/${targetCount ?? "?"}`,
-      );
-      break;
-    }
-
-    await dialog.evaluate((el) => {
-      const scrollables = [...el.querySelectorAll("motion-div, div")].filter(
-        (node) => node.scrollHeight > node.clientHeight + 48,
-      );
-      scrollables.sort((a, b) => b.scrollHeight - a.scrollHeight);
-      const target = scrollables[0] ?? el;
-      target.scrollTop = target.scrollHeight;
-    });
-
-    await humanPause(1100, 1600);
-
-    const apiCount = collected.size;
-    if (apiCount <= previousApiCount) {
-      stagnant++;
-      if (stagnant >= 8) break;
-    } else {
-      stagnant = 0;
-      previousApiCount = apiCount;
-    }
-  }
-
-  steps.log("relations", `Scroll: ${collected.size} usuarios vía API`);
-}
-
 async function collectListFromDom(
   page: Page,
   accountUsername: string,
@@ -497,65 +307,76 @@ async function fetchRelationList(
 ): Promise<InstagramRelationUser[]> {
   const pathSuffix = kind === "followers" ? "followers" : "following";
   const collected = new Map<string, InstagramRelationUser>();
-  let userId = options.instagramPk?.trim() || null;
-  let pagination: PaginationState = {
-    nextMaxId: null,
-    rankToken: null,
-    hasMore: true,
-  };
-
-  const onResponse = async (res: Response) => {
-    if (!isRelationsApiResponse(res, kind)) return;
-    const idFromUrl = userIdFromFriendshipsUrl(res.url());
-    if (idFromUrl) userId = idFromUrl;
-
-    try {
-      const body: unknown = await res.json();
-      const apiPage = parseRelationsPageFromApiJson(body);
-      mergeIntoMap(collected, apiPage.users);
-      if (apiPage.nextMaxId) pagination.nextMaxId = apiPage.nextMaxId;
-      if (apiPage.rankToken) pagination.rankToken = apiPage.rankToken;
-      pagination.hasMore = apiPage.hasMore;
-    } catch {
-      /* respuesta no JSON */
-    }
-  };
-  page.on("response", onResponse);
 
   const opened = await openRelationsDialog(page, username, kind, steps);
   if (!opened) {
     await steps.screenshot(`relations-no-dialog-${pathSuffix}`);
-    page.off("response", onResponse);
     throw new Error(
       `No se abrió el modal de ${pathSuffix}. Instagram requiere clic en el perfil; revisa la captura en debug.`,
     );
   }
 
   await humanPause(1500, 2000);
-  await scrollRelationsDialog(page, collected, options.targetCount, steps);
 
-  mergeIntoMap(collected, await collectListFromDom(page, username));
+  let stagnantScrolls = 0;
+  let previousCount = 0;
+  const maxRounds = 1000;
 
-  page.off("response", onResponse);
-  await closeRelationsDialog(page);
+  for (let round = 0; round < maxRounds; round++) {
+    const currentDomUsers = await collectListFromDom(page, username);
+    mergeIntoMap(collected, currentDomUsers);
 
-  if (userId && /^\d+$/.test(userId)) {
-    steps.log(
-      "relations",
-      `Paginación API ${pathSuffix} (user ${userId}, ${collected.size} previos)`,
-    );
-    await paginateViaApi(
-      page,
-      userId,
-      kind,
-      collected,
-      pagination,
-      options.targetCount,
-      steps,
-    );
-  } else {
-    steps.log("relations", `Sin user id numérico; solo datos del modal`);
+    if (round % 5 === 0 || collected.size !== previousCount) {
+      steps.log(
+        "relations",
+        `Scraping ${pathSuffix}: ${collected.size} recolectados (ronda ${round + 1})`,
+      );
+    }
+
+    if (targetReached(collected.size, options.targetCount)) {
+      steps.log(
+        "relations",
+        `Objetivo alcanzado: ${collected.size}/${options.targetCount ?? "?"}`,
+      );
+      break;
+    }
+
+    if (collected.size >= options.maxPerList) {
+      steps.log("relations", `Límite maxPerList alcanzado: ${collected.size}`);
+      break;
+    }
+
+    if (collected.size > previousCount) {
+      stagnantScrolls = 0;
+      previousCount = collected.size;
+    } else {
+      stagnantScrolls++;
+      if (stagnantScrolls >= 15) {
+        steps.log("relations", `Fin del scroll: sin nuevos elementos tras 15 intentos`);
+        break;
+      }
+    }
+
+    const dialog = relationsDialog(page);
+    const isDialogVisible = await dialog.isVisible().catch(() => false);
+    if (!isDialogVisible) {
+      steps.log("relations", "El modal de relaciones no está visible, deteniendo scroll");
+      break;
+    }
+
+    await dialog.evaluate((el) => {
+      const scrollables = [...el.querySelectorAll("motion-div, div")].filter(
+        (node) => node.scrollHeight > node.clientHeight + 48,
+      );
+      scrollables.sort((a, b) => b.scrollHeight - a.scrollHeight);
+      const target = scrollables[0] ?? el;
+      target.scrollTop = target.scrollHeight;
+    });
+
+    await humanPause(1200, 1800);
   }
+
+  await closeRelationsDialog(page);
 
   let merged = [...collected.values()];
   merged = filterOwnUsername(merged, username);
@@ -673,3 +494,4 @@ export async function fetchInstagramRelationsViaBrowser(
     await context.close();
   }
 }
+

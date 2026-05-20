@@ -13,7 +13,9 @@
     "db:seed": "bunx --bun prisma db seed",
     "automation:browsers": "playwright install chromium",
     "worker:instagram": "bun workers/process-instagram-account.worker.ts",
+    "worker:workflow": "bun workers/process-instagram-workflow.worker.ts --once",
     "workers:instagram": "bun run worker:instagram",
+    "workers:workflow": "bun workers/process-instagram-workflow.worker.ts --loop",
     "workers:dev": "bun run dev/workers.ts",
     "postinstall": "bunx --bun prisma generate"
   },

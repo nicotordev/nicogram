@@ -45,11 +45,6 @@ type WorkerTask =
 // Message channel for queueing tasks
 const workerQueue: WorkerTask[] = [];
 
-// Utility for async worker "sleep"
-function delay(ms: number) {
-  return new Promise((res) => setTimeout(res, ms));
-}
-
 async function recoverStaleRunningJobs(): Promise<number> {
   const cutoff = new Date(Date.now() - STALE_JOB_MS);
   const stale = await prisma.instagramLoginJob.findMany({

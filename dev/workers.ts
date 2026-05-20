@@ -1,12 +1,12 @@
-import { exec, type ChildProcess } from "child_process";
+import { spawn, exec, type ChildProcess } from "child_process";
 
-let child_process: ChildProcess | null = null;
-let state: "idle" | "working" | "error" | "cooling" = "idle";
-let lastRun: Date | null = null;
+let accountChild: ChildProcess | null = null;
+let workflowLoopChild: ChildProcess | null = null;
+let accountState: "idle" | "working" | "error" | "cooling" = "idle";
 
 const WORKER_INTERVAL_MS = 1000 * 60 * 10; // 10 min
 
-function logStatus() {
+function logStatus(label: string, state: typeof accountState) {
   const emoji =
     state === "idle"
       ? "⏳"
@@ -17,52 +17,75 @@ function logStatus() {
           : state === "error"
             ? "❌"
             : "❓";
-  const msg = `[${new Date().toLocaleTimeString()}] ${emoji} Worker state: ${state}`;
+  const msg = `[${new Date().toLocaleTimeString()}] ${emoji} ${label}: ${state}`;
   console.log(msg);
 }
 
-async function runWorker() {
-  if (state === "working") {
-    console.log("🚫 Worker is already running. Skipping this cycle.");
+function runAccountWorker() {
+  if (accountState === "working") {
+    console.log("🚫 Account worker already running. Skipping.");
     return;
   }
-  state = "working";
-  logStatus();
-  lastRun = new Date();
-  child_process = exec("bun run worker:instagram", (err, stdout, stderr) => {
+  accountState = "working";
+  logStatus("Account worker", accountState);
+  accountChild = exec("bun run worker:instagram", (err, _stdout, stderr) => {
     if (err) {
-      state = "error";
-      console.error("❌ Worker failed!", err.message ?? err);
+      accountState = "error";
+      console.error("❌ Account worker failed!", err.message ?? err);
       setTimeout(() => {
-        state = "idle";
-        logStatus();
+        accountState = "idle";
+        logStatus("Account worker", accountState);
       }, 5000);
       return;
     }
-    if (stderr) {
-      console.warn("⚠️ Worker stderr:", stderr);
-    }
-    state = "cooling";
-    logStatus();
+    if (stderr) console.warn("⚠️ Account worker stderr:", stderr);
+    accountState = "cooling";
+    logStatus("Account worker", accountState);
     setTimeout(() => {
-      state = "idle";
-      logStatus();
+      accountState = "idle";
+      logStatus("Account worker", accountState);
     }, 5000);
   });
-  child_process.stdout?.on("data", (data) => {
+  accountChild.stdout?.on("data", (data) => {
     process.stdout.write("🔄 " + data);
   });
-  child_process.stderr?.on("data", (data) => {
+  accountChild.stderr?.on("data", (data) => {
     process.stderr.write("🛑 " + data);
   });
 }
 
-logStatus();
+function startWorkflowLoopWorker() {
+  if (workflowLoopChild) {
+    console.log("⚡ Workflow loop worker already started.");
+    return;
+  }
+
+  console.log("⚡ Starting workflow loop worker…");
+  workflowLoopChild = spawn("bun", ["run", "workers:workflow"], {
+    cwd: process.cwd(),
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  workflowLoopChild.stdout?.on("data", (data) => {
+    process.stdout.write("⚡ " + data);
+  });
+  workflowLoopChild.stderr?.on("data", (data) => {
+    process.stderr.write("🛑 " + data);
+  });
+
+  workflowLoopChild.on("exit", (code) => {
+    console.warn(`⚡ Workflow loop worker exited (${code ?? "?"}). Restarting in 5s…`);
+    workflowLoopChild = null;
+    setTimeout(startWorkflowLoopWorker, 5000);
+  });
+}
+
+logStatus("Account worker", accountState);
 
 setInterval(() => {
-  console.log("⏱️ Triggering Instagram worker process...");
-  runWorker();
+  console.log("⏱️ Triggering Instagram account worker…");
+  runAccountWorker();
 }, WORKER_INTERVAL_MS);
 
-// Optionally: run once immediately on startup
-runWorker();
+runAccountWorker();
+startWorkflowLoopWorker();

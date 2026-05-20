@@ -43,6 +43,21 @@ enum InstagramRelationKind {
   FOLLOWING
 }
 
+enum InstagramWorkflowType {
+  UNFOLLOW_ROCKSTARS
+  UNFOLLOW_FOLLOWING_BATCH
+}
+
+enum InstagramWorkflowStatus {
+  DRAFT
+  READY
+  RUNNING
+  PAUSED
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
 /// Cuenta de Instagram gestionada en Nicogram (workspace id = id).
 model InstagramAccount {
   id                     String                 @id @default(uuid())
@@ -92,6 +107,7 @@ model InstagramAccount {
   logs      InstagramAccountLog[]
   media     InstagramMedia[]
   relations InstagramRelation[]
+  workflows InstagramWorkflow[]
 
   @@index([status])
   @@index([status, sortOrder])
@@ -210,4 +226,22 @@ model InstagramRelation {
   @@unique([instagramAccountId, kind, username])
   @@index([instagramAccountId, kind])
   @@index([instagramAccountId, username])
+}
+
+/// Automatización configurable por cuenta (p. ej. dejar de seguir en masa).
+model InstagramWorkflow {
+  id                 String                  @id @default(uuid())
+  instagramAccountId String
+  instagramAccount   InstagramAccount        @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  name               String
+  type               InstagramWorkflowType
+  status             InstagramWorkflowStatus @default(DRAFT)
+  /// Parámetros: maxPerRun, delayMs, skipVerified, etc.
+  config             Json
+  lastRunAt          DateTime?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  @@index([instagramAccountId, status])
+  @@index([instagramAccountId, createdAt])
 }
