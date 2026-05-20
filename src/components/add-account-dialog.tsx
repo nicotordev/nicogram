@@ -35,7 +35,7 @@ export default function AddAccountDialog() {
     >
       <DialogTrigger
         render={
-          <Button variant="outline" className="gap-2">
+          <Button className="gap-2">
             <PlusIcon className="size-4" />
             Añadir cuenta
           </Button>

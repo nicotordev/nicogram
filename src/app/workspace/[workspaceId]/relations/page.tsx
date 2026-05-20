@@ -1,15 +1,19 @@
 import { AccountAvatar } from "@/components/account-avatar";
 import { RelationsList } from "@/components/workspace/relations-list";
+import { RelationsPagination } from "@/components/workspace/relations-pagination";
 import { RelationsSyncButton } from "@/components/workspace/relations-sync-button";
 import { RelationsTabs } from "@/components/workspace/relations-tabs";
-import { parseRelationListTab } from "@/lib/instagram-relations";
+import {
+  buildRelationsListHref,
+  parseRelationListTab,
+} from "@/lib/instagram-relations";
 import {
   getWorkspaceRelationListPage,
   getWorkspaceRelationsSummary,
 } from "@/lib/workspace-relations";
 import { UsersIcon } from "lucide-react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 type Props = {
   params: Promise<{ workspaceId: string }>;
@@ -30,16 +34,27 @@ export default async function WorkspaceRelationsPage({
   const { workspaceId } = await params;
   const { tab: tabParam, page: pageParam, q: searchParam } = await searchParams;
   const tab = parseRelationListTab(tabParam);
-  const page = Math.max(1, Number(pageParam) || 1);
+  const requestedPage = Math.max(1, Number(pageParam) || 1);
   const search = searchParam?.trim() ?? "";
 
-  const summary = await getWorkspaceRelationsSummary(workspaceId);
+  const [summary, list] = await Promise.all([
+    getWorkspaceRelationsSummary(workspaceId),
+    getWorkspaceRelationListPage(workspaceId, tab, {
+      page: requestedPage,
+      search,
+    }),
+  ]);
   if (!summary) notFound();
 
-  const list = await getWorkspaceRelationListPage(workspaceId, tab, {
-    page,
-    search,
-  });
+  if (list.totalPages > 0 && requestedPage !== list.page) {
+    redirect(
+      buildRelationsListHref(workspaceId, {
+        tab,
+        page: list.page,
+        search,
+      }),
+    );
+  }
   const profileFollowers = summary.followersCount ?? 0;
   const profileFollowing = summary.followingCount ?? 0;
   const listMayBeIncomplete =
@@ -121,8 +136,16 @@ export default async function WorkspaceRelationsPage({
           activeTab={tab}
           counts={summary.counts}
         />
-        <div className="mt-6">
+        <div className="mt-6 space-y-6">
           <RelationsList workspaceId={summary.id} tab={tab} list={list} />
+          <RelationsPagination
+            workspaceId={summary.id}
+            tab={tab}
+            page={list.page}
+            totalPages={list.totalPages}
+            total={list.total}
+            search={list.search}
+          />
         </div>
       </section>
     </div>

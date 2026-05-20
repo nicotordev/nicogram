@@ -75,25 +75,26 @@ function searchFilter(search: string) {
   return q;
 }
 
+function likePattern(search: string) {
+  return `%${search.trim()}%`;
+}
+
+/** Fans: followers you do not follow back (anti-join on username). */
 async function countFans(workspaceId: string, search = ""): Promise<number> {
   const q = searchFilter(search);
   if (q) {
-    const pattern = `%${q}%`;
+    const pattern = likePattern(q);
     const rows = await prisma.$queryRaw<[{ count: bigint }]>`
       SELECT COUNT(*) AS count
       FROM InstagramRelation f
+      LEFT JOIN InstagramRelation g
+        ON g.instagramAccountId = f.instagramAccountId
+        AND g.kind = 'FOLLOWING'
+        AND g.username = f.username
       WHERE f.instagramAccountId = ${workspaceId}
         AND f.kind = 'FOLLOWER'
-        AND NOT EXISTS (
-          SELECT 1 FROM InstagramRelation g
-          WHERE g.instagramAccountId = f.instagramAccountId
-            AND g.kind = 'FOLLOWING'
-            AND lower(g.username) = lower(f.username)
-        )
-        AND (
-          lower(f.username) LIKE lower(${pattern})
-          OR lower(COALESCE(f.fullName, '')) LIKE lower(${pattern})
-        )
+        AND g.id IS NULL
+        AND (f.username LIKE ${pattern} OR COALESCE(f.fullName, '') LIKE ${pattern})
     `;
     return Number(rows[0]?.count ?? 0);
   }
@@ -101,40 +102,36 @@ async function countFans(workspaceId: string, search = ""): Promise<number> {
   const rows = await prisma.$queryRaw<[{ count: bigint }]>`
     SELECT COUNT(*) AS count
     FROM InstagramRelation f
+    LEFT JOIN InstagramRelation g
+      ON g.instagramAccountId = f.instagramAccountId
+      AND g.kind = 'FOLLOWING'
+      AND g.username = f.username
     WHERE f.instagramAccountId = ${workspaceId}
       AND f.kind = 'FOLLOWER'
-      AND NOT EXISTS (
-        SELECT 1 FROM InstagramRelation g
-        WHERE g.instagramAccountId = f.instagramAccountId
-          AND g.kind = 'FOLLOWING'
-          AND lower(g.username) = lower(f.username)
-      )
+      AND g.id IS NULL
   `;
   return Number(rows[0]?.count ?? 0);
 }
 
+/** Rockstars: following that do not follow you back. */
 async function countRockstars(
   workspaceId: string,
   search = "",
 ): Promise<number> {
   const q = searchFilter(search);
   if (q) {
-    const pattern = `%${q}%`;
+    const pattern = likePattern(q);
     const rows = await prisma.$queryRaw<[{ count: bigint }]>`
       SELECT COUNT(*) AS count
       FROM InstagramRelation g
+      LEFT JOIN InstagramRelation f
+        ON f.instagramAccountId = g.instagramAccountId
+        AND f.kind = 'FOLLOWER'
+        AND f.username = g.username
       WHERE g.instagramAccountId = ${workspaceId}
         AND g.kind = 'FOLLOWING'
-        AND NOT EXISTS (
-          SELECT 1 FROM InstagramRelation f
-          WHERE f.instagramAccountId = g.instagramAccountId
-            AND f.kind = 'FOLLOWER'
-            AND lower(f.username) = lower(g.username)
-        )
-        AND (
-          lower(g.username) LIKE lower(${pattern})
-          OR lower(COALESCE(g.fullName, '')) LIKE lower(${pattern})
-        )
+        AND f.id IS NULL
+        AND (g.username LIKE ${pattern} OR COALESCE(g.fullName, '') LIKE ${pattern})
     `;
     return Number(rows[0]?.count ?? 0);
   }
@@ -142,17 +139,19 @@ async function countRockstars(
   const rows = await prisma.$queryRaw<[{ count: bigint }]>`
     SELECT COUNT(*) AS count
     FROM InstagramRelation g
+    LEFT JOIN InstagramRelation f
+      ON f.instagramAccountId = g.instagramAccountId
+      AND f.kind = 'FOLLOWER'
+      AND f.username = g.username
     WHERE g.instagramAccountId = ${workspaceId}
       AND g.kind = 'FOLLOWING'
-      AND NOT EXISTS (
-        SELECT 1 FROM InstagramRelation f
-        WHERE f.instagramAccountId = g.instagramAccountId
-          AND f.kind = 'FOLLOWER'
-          AND lower(f.username) = lower(g.username)
-      )
+      AND f.id IS NULL
   `;
   return Number(rows[0]?.count ?? 0);
 }
+
+const getCachedFansCount = cache(countFans);
+const getCachedRockstarsCount = cache(countRockstars);
 
 async function listFansPage(
   workspaceId: string,
@@ -162,19 +161,18 @@ async function listFansPage(
 ): Promise<RelationRow[]> {
   const q = searchFilter(search);
   if (q) {
-    const pattern = `%${q}%`;
+    const pattern = likePattern(q);
     return prisma.$queryRaw<RelationRow[]>`
       SELECT f.id, f.instagramPk, f.username, f.fullName, f.imageURL, f.isVerified, f.isPrivate
       FROM InstagramRelation f
+      LEFT JOIN InstagramRelation g
+        ON g.instagramAccountId = f.instagramAccountId
+        AND g.kind = 'FOLLOWING'
+        AND g.username = f.username
       WHERE f.instagramAccountId = ${workspaceId}
         AND f.kind = 'FOLLOWER'
-        AND NOT EXISTS (
-          SELECT 1 FROM InstagramRelation g
-          WHERE g.instagramAccountId = f.instagramAccountId
-            AND g.kind = 'FOLLOWING'
-            AND lower(g.username) = lower(f.username)
-        )
-        AND (lower(f.username) LIKE lower(${pattern}) OR lower(COALESCE(f.fullName, '')) LIKE lower(${pattern}))
+        AND g.id IS NULL
+        AND (f.username LIKE ${pattern} OR COALESCE(f.fullName, '') LIKE ${pattern})
       ORDER BY f.username ASC
       LIMIT ${limit} OFFSET ${offset}
     `;
@@ -183,14 +181,13 @@ async function listFansPage(
   return prisma.$queryRaw<RelationRow[]>`
     SELECT f.id, f.instagramPk, f.username, f.fullName, f.imageURL, f.isVerified, f.isPrivate
     FROM InstagramRelation f
+    LEFT JOIN InstagramRelation g
+      ON g.instagramAccountId = f.instagramAccountId
+      AND g.kind = 'FOLLOWING'
+      AND g.username = f.username
     WHERE f.instagramAccountId = ${workspaceId}
       AND f.kind = 'FOLLOWER'
-      AND NOT EXISTS (
-        SELECT 1 FROM InstagramRelation g
-        WHERE g.instagramAccountId = f.instagramAccountId
-          AND g.kind = 'FOLLOWING'
-          AND lower(g.username) = lower(f.username)
-      )
+      AND g.id IS NULL
     ORDER BY f.username ASC
     LIMIT ${limit} OFFSET ${offset}
   `;
@@ -204,19 +201,18 @@ async function listRockstarsPage(
 ): Promise<RelationRow[]> {
   const q = searchFilter(search);
   if (q) {
-    const pattern = `%${q}%`;
+    const pattern = likePattern(q);
     return prisma.$queryRaw<RelationRow[]>`
       SELECT g.id, g.instagramPk, g.username, g.fullName, g.imageURL, g.isVerified, g.isPrivate
       FROM InstagramRelation g
+      LEFT JOIN InstagramRelation f
+        ON f.instagramAccountId = g.instagramAccountId
+        AND f.kind = 'FOLLOWER'
+        AND f.username = g.username
       WHERE g.instagramAccountId = ${workspaceId}
         AND g.kind = 'FOLLOWING'
-        AND NOT EXISTS (
-          SELECT 1 FROM InstagramRelation f
-          WHERE f.instagramAccountId = g.instagramAccountId
-            AND f.kind = 'FOLLOWER'
-            AND lower(f.username) = lower(g.username)
-        )
-        AND (lower(g.username) LIKE lower(${pattern}) OR lower(COALESCE(g.fullName, '')) LIKE lower(${pattern}))
+        AND f.id IS NULL
+        AND (g.username LIKE ${pattern} OR COALESCE(g.fullName, '') LIKE ${pattern})
       ORDER BY g.username ASC
       LIMIT ${limit} OFFSET ${offset}
     `;
@@ -225,14 +221,13 @@ async function listRockstarsPage(
   return prisma.$queryRaw<RelationRow[]>`
     SELECT g.id, g.instagramPk, g.username, g.fullName, g.imageURL, g.isVerified, g.isPrivate
     FROM InstagramRelation g
+    LEFT JOIN InstagramRelation f
+      ON f.instagramAccountId = g.instagramAccountId
+      AND f.kind = 'FOLLOWER'
+      AND f.username = g.username
     WHERE g.instagramAccountId = ${workspaceId}
       AND g.kind = 'FOLLOWING'
-      AND NOT EXISTS (
-        SELECT 1 FROM InstagramRelation f
-        WHERE f.instagramAccountId = g.instagramAccountId
-          AND f.kind = 'FOLLOWER'
-          AND lower(f.username) = lower(g.username)
-      )
+      AND f.id IS NULL
     ORDER BY g.username ASC
     LIMIT ${limit} OFFSET ${offset}
   `;
@@ -267,8 +262,8 @@ export const getWorkspaceRelationsSummary = cache(
       grouped.find((g) => g.kind === "FOLLOWING")?._count._all ?? 0;
 
     const [fans, rockstars] = await Promise.all([
-      countFans(workspaceId),
-      countRockstars(workspaceId),
+      getCachedFansCount(workspaceId),
+      getCachedRockstarsCount(workspaceId),
     ]);
 
     return {
@@ -290,7 +285,6 @@ export async function getWorkspaceRelationListPage(
   const page = parsePage(options?.page);
   const pageSize = options?.pageSize ?? RELATIONS_PAGE_SIZE;
   const search = options?.search?.trim() ?? "";
-  const offset = (page - 1) * pageSize;
 
   const account = await prisma.instagramAccount.findUnique({
     where: { id: workspaceId },
@@ -308,29 +302,43 @@ export async function getWorkspaceRelationListPage(
   }
 
   if (tab === "fans") {
-    const totalNum = await countFans(workspaceId, search);
-    const rows = await listFansPage(workspaceId, offset, pageSize, search);
-    const totalPages = Math.max(1, Math.ceil(totalNum / pageSize));
+    const totalNum = await getCachedFansCount(workspaceId, search);
+    const totalPages =
+      totalNum === 0 ? 0 : Math.max(1, Math.ceil(totalNum / pageSize));
+    const effectivePage = totalNum === 0 ? 1 : Math.min(page, totalPages);
+    const rows = await listFansPage(
+      workspaceId,
+      (effectivePage - 1) * pageSize,
+      pageSize,
+      search,
+    );
     return {
       users: rows.map(mapRow),
       total: totalNum,
-      page: Math.min(page, totalPages),
+      page: effectivePage,
       pageSize,
-      totalPages: totalNum === 0 ? 0 : totalPages,
+      totalPages,
       search,
     };
   }
 
   if (tab === "rockstars") {
-    const totalNum = await countRockstars(workspaceId, search);
-    const rows = await listRockstarsPage(workspaceId, offset, pageSize, search);
-    const totalPages = Math.max(1, Math.ceil(totalNum / pageSize));
+    const totalNum = await getCachedRockstarsCount(workspaceId, search);
+    const totalPages =
+      totalNum === 0 ? 0 : Math.max(1, Math.ceil(totalNum / pageSize));
+    const effectivePage = totalNum === 0 ? 1 : Math.min(page, totalPages);
+    const rows = await listRockstarsPage(
+      workspaceId,
+      (effectivePage - 1) * pageSize,
+      pageSize,
+      search,
+    );
     return {
       users: rows.map(mapRow),
       total: totalNum,
-      page: Math.min(page, totalPages),
+      page: effectivePage,
       pageSize,
-      totalPages: totalNum === 0 ? 0 : totalPages,
+      totalPages,
       search,
     };
   }
@@ -351,24 +359,22 @@ export async function getWorkspaceRelationListPage(
       : {}),
   };
 
-  const [total, rows] = await Promise.all([
-    prisma.instagramRelation.count({ where }),
-    prisma.instagramRelation.findMany({
-      where,
-      orderBy: { username: "asc" },
-      skip: offset,
-      take: pageSize,
-    }),
-  ]);
-
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const total = await prisma.instagramRelation.count({ where });
+  const totalPages = total === 0 ? 0 : Math.max(1, Math.ceil(total / pageSize));
+  const effectivePage = total === 0 ? 1 : Math.min(page, totalPages);
+  const rows = await prisma.instagramRelation.findMany({
+    where,
+    orderBy: { username: "asc" },
+    skip: (effectivePage - 1) * pageSize,
+    take: pageSize,
+  });
 
   return {
     users: rows.map(mapRow),
     total,
-    page: total === 0 ? 1 : Math.min(page, totalPages),
+    page: effectivePage,
     pageSize,
-    totalPages: total === 0 ? 0 : totalPages,
+    totalPages,
     search,
   };
 }

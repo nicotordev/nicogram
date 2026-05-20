@@ -1,16 +1,12 @@
-"use client";
-
 import { Input } from "@/components/ui/input";
 import { RelationUserRow } from "@/components/workspace/relation-user-row";
-import { RelationsPagination } from "@/components/workspace/relations-pagination";
 import {
   RELATION_TAB_LABELS,
+  buildRelationsListHref,
   type RelationListTab,
 } from "@/lib/instagram-relations";
 import type { WorkspaceRelationListPage } from "@/lib/workspace-relations";
 import { SearchIcon, UsersIcon } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useTransition } from "react";
 
 type Props = {
   workspaceId: string;
@@ -19,22 +15,13 @@ type Props = {
 };
 
 export function RelationsList({ workspaceId, tab, list }: Props) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
   const meta = RELATION_TAB_LABELS[tab];
-
-  function submitSearch(formData: FormData) {
-    const q = String(formData.get("q") ?? "").trim();
-    const params = new URLSearchParams({ tab });
-    if (q) params.set("q", q);
-    startTransition(() => {
-      router.push(`/workspace/${workspaceId}/relations?${params.toString()}`);
-    });
-  }
+  const searchAction = buildRelationsListHref(workspaceId, { tab });
 
   return (
-    <div className={`space-y-4 ${pending ? "opacity-60" : ""}`}>
-      <form action={submitSearch} className="relative">
+    <div className="space-y-4">
+      <form method="get" action={searchAction} className="relative">
+        <input type="hidden" name="tab" value={tab} />
         <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
         <Input
           type="search"
@@ -66,21 +53,11 @@ export function RelationsList({ workspaceId, tab, list }: Props) {
           </p>
         </div>
       ) : (
-        <>
-          <ul className="space-y-2">
-            {list.users.map((user) => (
-              <RelationUserRow key={user.id} user={user} />
-            ))}
-          </ul>
-          <RelationsPagination
-            workspaceId={workspaceId}
-            tab={tab}
-            page={list.page}
-            totalPages={list.totalPages}
-            total={list.total}
-            search={list.search}
-          />
-        </>
+        <ul className="space-y-2">
+          {list.users.map((user) => (
+            <RelationUserRow key={user.id} user={user} />
+          ))}
+        </ul>
       )}
     </div>
   );

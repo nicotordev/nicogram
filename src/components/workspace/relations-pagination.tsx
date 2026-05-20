@@ -6,7 +6,10 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
-import type { RelationListTab } from "@/lib/instagram-relations";
+import {
+  buildRelationsListHref,
+  type RelationListTab,
+} from "@/lib/instagram-relations";
 
 type Props = {
   workspaceId: string;
@@ -16,19 +19,6 @@ type Props = {
   total: number;
   search?: string;
 };
-
-function buildHref(
-  workspaceId: string,
-  tab: RelationListTab,
-  page: number,
-  search?: string,
-): string {
-  const params = new URLSearchParams({ tab });
-  if (page > 1) params.set("page", String(page));
-  const q = search?.trim();
-  if (q) params.set("q", q);
-  return `/workspace/${workspaceId}/relations?${params.toString()}`;
-}
 
 export function RelationsPagination({
   workspaceId,
@@ -48,6 +38,14 @@ export function RelationsPagination({
   const pages: number[] = [];
   for (let p = windowStart; p <= windowEnd; p++) pages.push(p);
 
+  function href(targetPage: number) {
+    return buildRelationsListHref(workspaceId, {
+      tab,
+      page: targetPage,
+      search,
+    });
+  }
+
   return (
     <div className="flex flex-col items-center gap-3 pt-6">
       <p className="text-sm text-zinc-500 dark:text-zinc-400">
@@ -57,7 +55,7 @@ export function RelationsPagination({
         <PaginationContent>
           <PaginationItem>
             <PaginationPrevious
-              href={buildHref(workspaceId, tab, prevPage, search)}
+              href={href(prevPage)}
               text="Anterior"
               aria-disabled={page <= 1}
               className={
@@ -67,17 +65,14 @@ export function RelationsPagination({
           </PaginationItem>
           {pages.map((p) => (
             <PaginationItem key={p}>
-              <PaginationLink
-                href={buildHref(workspaceId, tab, p, search)}
-                isActive={p === page}
-              >
+              <PaginationLink href={href(p)} isActive={p === page}>
                 {p}
               </PaginationLink>
             </PaginationItem>
           ))}
           <PaginationItem>
             <PaginationNext
-              href={buildHref(workspaceId, tab, nextPage, search)}
+              href={href(nextPage)}
               text="Siguiente"
               aria-disabled={page >= totalPages}
               className={

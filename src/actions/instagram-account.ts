@@ -117,6 +117,41 @@ export async function deleteInstagramAccountAction(
   }
 }
 
+export type InstagramAccountStatusCounts = {
+  total: number;
+  active: number;
+  pending: number;
+  attention: number;
+};
+
+export async function getInstagramAccountStatusCountsAction(): Promise<InstagramAccountStatusCounts> {
+  const rows = await prisma.instagramAccount.groupBy({
+    by: ["status"],
+    _count: { _all: true },
+  });
+
+  let active = 0;
+  let pending = 0;
+  let attention = 0;
+
+  for (const row of rows) {
+    const n = row._count._all;
+    if (row.status === "ACTIVE") active = n;
+    else if (row.status === "PENDING") pending = n;
+    else if (
+      row.status === "TWO_FACTOR_REQUIRED" ||
+      row.status === "BLOCKED" ||
+      row.status === "DELETED"
+    ) {
+      attention += n;
+    }
+  }
+
+  const total = rows.reduce((sum, row) => sum + row._count._all, 0);
+
+  return { total, active, pending, attention };
+}
+
 export async function listInstagramAccountAction(
   limit: number,
   offset: number,

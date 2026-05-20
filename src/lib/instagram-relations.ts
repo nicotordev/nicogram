@@ -28,6 +28,23 @@ export function parseRelationListTab(
   return "followers";
 }
 
+export function buildRelationsListHref(
+  workspaceId: string,
+  options: {
+    tab: RelationListTab;
+    page?: number;
+    search?: string;
+  },
+): string {
+  const params = new URLSearchParams({ tab: options.tab });
+  if (options.page && options.page > 1) {
+    params.set("page", String(options.page));
+  }
+  const q = options.search?.trim();
+  if (q) params.set("q", q);
+  return `/workspace/${workspaceId}/relations?${params.toString()}`;
+}
+
 export const RELATION_TAB_LABELS: Record<
   RelationListTab,
   { label: string; description: string }

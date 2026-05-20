@@ -48,7 +48,7 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 function imageResponse(body: Buffer, contentType: string): Response {
-  return new Response(body, {
+  return new Response(body as unknown as BodyInit, {
     status: 200,
     headers: {
       "Content-Type": contentType,
