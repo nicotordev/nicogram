@@ -2,19 +2,43 @@
 
 import { AccountAvatar } from "@/components/account-avatar";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 import {
   ArrowLeftIcon,
+  ChevronRightIcon,
   LayoutGridIcon,
-  MenuIcon,
   SettingsIcon,
   UsersIcon,
-  XIcon,
+  WorkflowIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import * as React from "react";
 import type { InstagramAccountStatus } from "../../../generated/prisma";
 
 type WorkspaceAccountSummary = {
@@ -33,139 +57,50 @@ const STATUS_LABEL: Record<InstagramAccountStatus, string> = {
   DELETED: "Eliminada",
 };
 
+const STATUS_TONE: Record<
+  InstagramAccountStatus,
+  "default" | "secondary" | "destructive" | "outline"
+> = {
+  ACTIVE: "secondary",
+  PENDING: "outline",
+  TWO_FACTOR_REQUIRED: "outline",
+  BLOCKED: "destructive",
+  DELETED: "destructive",
+};
+
 type NavItem = {
   href: string;
   label: string;
-  icon: typeof LayoutGridIcon;
+  icon: React.ElementType;
   isActive: (pathname: string, base: string) => boolean;
 };
 
-function SidebarNav({
-  account,
-  pathname,
-  onNavigate,
-}: {
-  account: WorkspaceAccountSummary;
-  pathname: string;
-  onNavigate?: () => void;
-}) {
-  const base = `/workspace/${account.id}`;
-  const items: NavItem[] = [
-    {
-      href: base,
-      label: "Perfil",
-      icon: LayoutGridIcon,
-      isActive: (p, b) => p === b,
-    },
-    {
-      href: `${base}/relations`,
-      label: "Audiencia",
-      icon: UsersIcon,
-      isActive: (p, b) => p.startsWith(`${b}/relations`),
-    },
-    {
-      href: `${base}/settings`,
-      label: "Ajustes",
-      icon: SettingsIcon,
-      isActive: (p, b) => p.startsWith(`${b}/settings`),
-    },
-  ];
-
-  return (
-    <nav className="flex flex-col gap-1 px-3">
-      {items.map(({ href, label, icon: Icon, isActive }) => {
-        const active = isActive(pathname, base);
-        return (
-          <Link
-            key={href}
-            href={href}
-            onClick={onNavigate}
-            data-active={active}
-            className={cn(
-              "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors",
-              active
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground",
-            )}
-          >
-            <Icon className="size-4 shrink-0" aria-hidden />
-            {label}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
-
-function SidebarContent({
-  account,
-  pathname,
-  onNavigate,
-}: {
-  account: WorkspaceAccountSummary;
-  pathname: string;
-  onNavigate?: () => void;
-}) {
-  const displayName = account.displayName?.trim() || account.username;
-
-  return (
-    <>
-      <div className="border-b border-border px-4 py-4">
-        <Link
-          href="/"
-          onClick={onNavigate}
-          className="inline-flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground"
-        >
-          Nicogram
-        </Link>
-      </div>
-
-      <div className="border-b border-border px-4 py-4">
-        <div className="flex items-center gap-3">
-          <AccountAvatar
-            imageURL={account.imageURL}
-            username={account.username}
-            size={44}
-          />
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-medium text-foreground">
-              {displayName}
-            </p>
-            <p className="truncate text-xs text-muted-foreground">
-              @{account.username}
-            </p>
-            <Badge
-              variant="secondary"
-              className="mt-1.5 h-5 px-1.5 text-[10px]"
-            >
-              {STATUS_LABEL[account.status]}
-            </Badge>
-          </div>
-        </div>
-      </div>
-
-      <div className="flex-1 py-4">
-        <SidebarNav
-          account={account}
-          pathname={pathname}
-          onNavigate={onNavigate}
-        />
-      </div>
-
-      <div className="border-t border-border p-3">
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-full justify-start gap-2"
-          render={<Link href="/" onClick={onNavigate} />}
-        >
-          <ArrowLeftIcon className="size-4" />
-          Todas las cuentas
-        </Button>
-      </div>
-    </>
-  );
-}
+const NAV_ITEMS: NavItem[] = [
+  {
+    href: "",
+    label: "Perfil",
+    icon: LayoutGridIcon,
+    isActive: (p, b) => p === b,
+  },
+  {
+    href: "/relations",
+    label: "Audiencia",
+    icon: UsersIcon,
+    isActive: (p, b) => p.startsWith(`${b}/relations`),
+  },
+  {
+    href: "/settings",
+    label: "Ajustes",
+    icon: SettingsIcon,
+    isActive: (p, b) => p.startsWith(`${b}/settings`),
+  },
+  {
+    href: "/workflows",
+    label: "Workflows",
+    icon: WorkflowIcon,
+    isActive: (p, b) => p.startsWith(`${b}/workflows`),
+  },
+];
 
 type Props = {
   account: WorkspaceAccountSummary;
@@ -174,65 +109,168 @@ type Props = {
 
 export function WorkspaceDashboardShell({ account, children }: Props) {
   const pathname = usePathname();
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const base = `/workspace/${account.id}`;
   const displayName = account.displayName?.trim() || account.username;
+  const activePage =
+    NAV_ITEMS.find((i) => i.isActive(pathname, base))?.label ?? "Perfil";
 
   return (
-    <div className="flex min-h-full bg-muted/40">
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-border bg-card lg:flex">
-        <SidebarContent account={account} pathname={pathname} />
-      </aside>
+    <SidebarProvider>
+      <Sidebar collapsible="icon" variant="inset">
+        <SidebarHeader>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                size="lg"
+                render={
+                  <Link href="/">
+                    <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
+                      <span className="text-sm font-bold">N</span>
+                    </div>
+                    <div className="grid flex-1 text-left text-sm leading-tight">
+                      <span className="truncate font-semibold">Nicogram</span>
+                      <span className="truncate text-xs text-muted-foreground">
+                        Instagram workspace
+                      </span>
+                    </div>
+                  </Link>
+                }
+              />
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarHeader>
 
-      {mobileOpen ? (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <button
-            type="button"
-            className="absolute inset-0 bg-black/40"
-            aria-label="Cerrar menú"
-            onClick={() => setMobileOpen(false)}
-          />
-          <aside className="relative flex h-full w-[min(100%,18rem)] flex-col bg-card shadow-xl">
-            <div className="flex items-center justify-end border-b border-border px-3 py-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => setMobileOpen(false)}
-                aria-label="Cerrar menú"
-              >
-                <XIcon className="size-4" />
-              </Button>
-            </div>
-            <SidebarContent
-              account={account}
-              pathname={pathname}
-              onNavigate={() => setMobileOpen(false)}
-            />
-          </aside>
-        </div>
-      ) : null}
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupLabel>Navegación</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {NAV_ITEMS.map((item) => {
+                  const href = `${base}${item.href}`;
+                  return (
+                    <SidebarMenuItem key={href}>
+                      <SidebarMenuButton
+                        isActive={item.isActive(pathname, base)}
+                        tooltip={item.label}
+                        render={
+                          <Link href={href}>
+                            <item.icon />
+                            <span>{item.label}</span>
+                          </Link>
+                        }
+                      />
+                    </SidebarMenuItem>
+                  );
+                })}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </SidebarContent>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-40 flex items-center gap-3 border-b border-border bg-card/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-card/80 lg:hidden">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            onClick={() => setMobileOpen(true)}
-            aria-label="Abrir menú"
+        <SidebarFooter>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                render={
+                  <Link href="/">
+                    <ArrowLeftIcon />
+                    <span>Todas las cuentas</span>
+                  </Link>
+                }
+                tooltip="Todas las cuentas"
+              />
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
+        <SidebarRail />
+      </Sidebar>
+
+      <SidebarInset>
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+          <SidebarTrigger className="-ml-1" />
+
+          <nav
+            aria-label="Breadcrumb"
+            className="flex min-w-0 flex-1 items-center gap-1.5 text-sm"
           >
-            <MenuIcon className="size-4" />
-          </Button>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">{displayName}</p>
-            <p className="truncate text-xs text-muted-foreground">
+            <Link
+              href={base}
+              className="truncate font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
               @{account.username}
-            </p>
-          </div>
+            </Link>
+            <ChevronRightIcon
+              className="size-3.5 shrink-0 text-muted-foreground/70"
+              aria-hidden
+            />
+            <span className="truncate font-semibold text-foreground">
+              {activePage}
+            </span>
+          </nav>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              nativeButton={false}
+              render={
+                <button
+                  type="button"
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-full border border-border/60 bg-muted/40 py-1 pl-1 pr-3 transition-colors",
+                    "hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                  )}
+                  aria-label={`Menú de @${account.username}`}
+                >
+                  <AccountAvatar
+                    imageURL={account.imageURL}
+                    username={account.username}
+                    size={32}
+                    className="ring-2 ring-background"
+                  />
+                  <span className="hidden max-w-32 truncate text-left text-sm font-medium sm:block">
+                    {displayName}
+                  </span>
+                </button>
+              }
+            />
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuGroup>
+                <DropdownMenuLabel className="font-normal">
+                  <div className="flex items-center gap-3">
+                    <AccountAvatar
+                      imageURL={account.imageURL}
+                      username={account.username}
+                      size={36}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium">{displayName}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        @{account.username}
+                      </p>
+                    </div>
+                  </div>
+                  <Badge
+                    variant={STATUS_TONE[account.status]}
+                    className="mt-2 h-5 w-fit px-1.5 text-[10px] font-normal"
+                  >
+                    {STATUS_LABEL[account.status]}
+                  </Badge>
+                </DropdownMenuLabel>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem render={<Link href={`${base}/settings`} />}>
+                <SettingsIcon className="size-4" />
+                Ajustes
+              </DropdownMenuItem>
+              <DropdownMenuItem render={<Link href="/" />}>
+                <ArrowLeftIcon className="size-4" />
+                Todas las cuentas
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </header>
 
-        <main className="flex flex-1 flex-col">{children}</main>
-      </div>
-    </div>
+        <div className="flex flex-1 flex-col overflow-y-auto">{children}</div>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }

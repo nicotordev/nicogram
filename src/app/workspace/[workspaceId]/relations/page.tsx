@@ -86,7 +86,7 @@ export default async function WorkspaceRelationsPage({
         />
       }
     >
-      <Card className="gap-0 py-0">
+      <Card className="gap-0">
         <CardHeader className="border-b border-border/60 pb-4">
           <CardTitle className="text-base">Estado de sincronización</CardTitle>
           <CardDescription>
