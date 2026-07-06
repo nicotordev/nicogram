@@ -1,76 +1,12 @@
 {
   "name": "nicogram",
-  "version": "0.1.0",
+  "module": "index.ts",
+  "type": "module",
   "private": true,
-  "scripts": {
-    "dev": "concurrently \"next dev\" \"bun run workers:dev\"",
-    "build": "bunx --bun prisma generate && next build",
-    "start": "next start",
-    "lint": "eslint",
-    "db:generate": "bunx --bun prisma generate",
-    "db:migrate": "bunx --bun prisma migrate dev",
-    "db:studio": "bunx --bun prisma studio",
-    "db:seed": "bunx --bun prisma db seed",
-    "automation:browsers": "playwright install chromium",
-    "worker:instagram": "bun workers/process-instagram-account.worker.ts",
-    "worker:workflow": "bun workers/process-instagram-workflow.worker.ts --once",
-    "workers:instagram": "bun run worker:instagram",
-    "workers:workflow": "bun workers/process-instagram-workflow.worker.ts --loop",
-    "workers:dev": "bun run dev/workers.ts",
-    "postinstall": "bunx --bun prisma generate"
-  },
-  "dependencies": {
-    "@base-ui/react": "^1.4.1",
-    "@libsql/client": "^0.17.3",
-    "@prisma/adapter-libsql": "7.8.0",
-    "@prisma/client": "7.8.0",
-    "@teispace/next-themes": "^0.4.2",
-    "class-variance-authority": "^0.7.1",
-    "clsx": "^2.1.1",
-    "cmdk": "^1.1.1",
-    "concurrently": "^9.2.1",
-    "date-fns": "^4.1.0",
-    "dotenv": "^17.4.2",
-    "embla-carousel-react": "^8.6.0",
-    "framer-motion": "^12.39.0",
-    "ghost-cursor": "^1.4.2",
-    "input-otp": "^1.4.2",
-    "lucide-react": "^1.16.0",
-    "next": "16.2.6",
-    "next-themes": "^0.4.6",
-    "playwright": "^1.60.0",
-    "react": "19.2.4",
-    "react-day-picker": "^10.0.1",
-    "react-dom": "19.2.4",
-    "react-resizable-panels": "^4.11.1",
-    "recharts": "3.8.0",
-    "shadcn": "^4.7.0",
-    "sonner": "^2.0.7",
-    "tailwind-merge": "^3.6.0",
-    "tw-animate-css": "^1.4.0",
-    "user-agents": "^2.1.61",
-    "vaul": "^1.1.2"
-  },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4",
-    "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "babel-plugin-react-compiler": "1.0.0",
-    "eslint": "^9",
-    "eslint-config-next": "16.2.6",
-    "prisma": "7.8.0",
-    "tailwindcss": "^4",
-    "typescript": "^5"
+    "@types/bun": "latest"
   },
-  "ignoreScripts": [
-    "sharp",
-    "unrs-resolver"
-  ],
-  "trustedDependencies": [
-    "@prisma/engines",
-    "prisma",
-    "sharp",
-    "unrs-resolver"
-  ]
+  "peerDependencies": {
+    "typescript": "^5"
+  }
 }
